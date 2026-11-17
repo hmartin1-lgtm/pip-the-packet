@@ -29,6 +29,56 @@ function cellCorrect(input, cell) {
 
 // ---------- player state ----------
 const state = { xp: 0, streak: 0, best: 0, sound: true, stars: {}, sprintBest: {} };
+// ---------- saving (server, keyed by browser) ----------
+const API = (() => {
+  const raw = window.__API_BASE__ || "";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  if (raw.startsWith("__PORT_")) return local ? "http://localhost:8000" : null;
+  return raw;
+})();
+const SAVE_KEYS = ["xp", "best", "stars", "sprintBest", "sound"];
+function snapshot() { const o = {}; SAVE_KEYS.forEach(k => o[k] = state[k]); o.v = 1; return o; }
+function mergeIn(d) {
+  if (!d || typeof d !== "object") return;
+  if (Number.isFinite(d.xp)) state.xp = Math.max(state.xp, d.xp);
+  if (Number.isFinite(d.best)) state.best = Math.max(state.best, d.best);
+  ["stars", "sprintBest"].forEach(k => {
+    if (d[k] && typeof d[k] === "object") for (const [id, v] of Object.entries(d[k])) if (Number.isFinite(v)) state[k][id] = Math.max(state[k][id] || 0, v);
+  });
+  if (typeof d.sound === "boolean") { state.sound = d.sound; $("#soundBtn").setAttribute("aria-pressed", state.sound); }
+}
+let saveT, loaded = false;
+function setStatus(t, cls) { const el = $("#saveStatus"); el.textContent = t; el.className = "save-status " + (cls || ""); }
+function scheduleSave() {
+  if (!loaded) return;
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    if (!API) { setStatus("Not saving", "bad"); return; }
+    setStatus("Saving");
+    try {
+      const r = await fetch(`${API}/api/progress`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot()) });
+      if (!r.ok) throw new Error(r.status);
+      setStatus("Saved", "ok");
+    } catch (e) { setStatus("Not saved", "bad"); }
+  }, 600);
+}
+async function loadProgress() {
+  if (!API) { setStatus("Not saving", "bad"); loaded = true; return; }
+  try {
+    const r = await fetch(`${API}/api/progress`);
+    if (!r.ok) throw new Error(r.status);
+    mergeIn(await r.json());
+    setStatus("Saved", "ok");
+  } catch (e) { setStatus("Not saved", "bad"); }
+  loaded = true;
+}
+function makeCode() { return "PQ1." + btoa(unescape(encodeURIComponent(JSON.stringify(snapshot())))); }
+function readCode(code) {
+  const c = String(code).trim();
+  if (!c.startsWith("PQ1.")) throw new Error("bad");
+  return JSON.parse(decodeURIComponent(escape(atob(c.slice(4)))));
+}
+
 const LEVELS = ["Intern", "Help Desk", "Junior Tech", "Network Tech", "Senior Tech", "Network Engineer", "Architect", "Network Wizard"];
 function addXP(n) {
   const before = Math.floor(state.xp / 100);
@@ -43,6 +93,7 @@ function renderHUD() {
   $("#lvlTitle").textContent = LEVELS[Math.min(lv, LEVELS.length - 1)];
   $("#xpfill").style.width = (state.xp % 100) + "%";
   $("#streak").textContent = state.streak;
+  scheduleSave();
 }
 function hit(ok) {
   if (ok) {
@@ -71,7 +122,7 @@ function beep(ok) {
     });
   } catch (e) { /* audio unavailable */ }
 }
-$("#soundBtn").addEventListener("click", e => { state.sound = !state.sound; e.currentTarget.setAttribute("aria-pressed", state.sound); });
+$("#soundBtn").addEventListener("click", e => { state.sound = !state.sound; e.currentTarget.setAttribute("aria-pressed", state.sound); scheduleSave(); });
 document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) go(g.dataset.go, g.dataset.arg); });
 
 // ---------- routing ----------
@@ -122,7 +173,26 @@ function home() {
       <span class="tag">Best streak: ${state.best}</span>
     </button>
   </div>
-  <p class="tip"><b>Not feeling it today?</b> One Lightning Round counts as your 2-minute start. Keyboard works too: press 1-4 to answer, Enter to continue. Progress lasts while this tab stays open.</p>`;
+  <p class="tip"><b>Not feeling it today?</b> One Lightning Round counts as your 2-minute start. Keyboard works too: press 1-4 to answer, Enter to continue. Your stars and scores save automatically.</p>
+  <details class="backup">
+    <summary>Backup save code</summary>
+    <p class="muted">Progress saves to this browser automatically. To move it to another device or keep an extra backup, copy this code somewhere safe, then paste it on the other device.</p>
+    <div class="row"><button class="btn sm" id="mkCode">Show my save code</button></div>
+    <textarea id="codeOut" readonly rows="3" aria-label="Your save code" hidden></textarea>
+    <form class="type-row" id="loadForm" style="margin-top:12px"><input id="codeIn" placeholder="Paste a save code" aria-label="Paste a save code" autocomplete="off" spellcheck="false" /><button class="btn sm primary">Load</button></form>
+    <p class="muted" id="codeMsg" role="status" aria-live="polite"></p>
+  </details>`;
+  $("#mkCode").addEventListener("click", async () => {
+    const out = $("#codeOut"); out.hidden = false; out.value = makeCode(); out.focus(); out.select();
+    let copied = false;
+    try { await navigator.clipboard.writeText(out.value); copied = true; } catch (e) {}
+    $("#codeMsg").textContent = copied ? "Copied to your clipboard." : "Code selected. Press Ctrl+C (or Cmd+C) to copy it.";
+  });
+  $("#loadForm").addEventListener("submit", e => {
+    e.preventDefault();
+    try { mergeIn(readCode($("#codeIn").value)); renderHUD(); scheduleSave(); toast("Save code loaded"); home(); }
+    catch (err) { $("#codeMsg").textContent = "That code didn't work. Make sure you copied the whole thing, starting with PQ1."; }
+  });
 }
 
 // ---------- map ----------
@@ -226,7 +296,7 @@ function playRound(c) {
     const pct = right / total;
     const s = pct >= 0.95 ? 3 : pct >= 0.7 ? 2 : pct > 0 ? 1 : 0;
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
-    if (s === 3) addXP(25);
+    if (s === 3) addXP(25); else scheduleSave();
     app.innerHTML = `
     <section class="result">
       <span class="kicker">${esc(c.title)} complete</span>
@@ -471,7 +541,7 @@ function sprint(arg) {
     });
     const pct = Math.round(ok / tot * 100);
     if (full) state.sprintBest.all = Math.max(state.sprintBest.all || 0, pct);
-    addXP(ok * 2);
+    addXP(ok * 2); scheduleSave();
     beep(pct >= 70);
     const weak = [...new Set(missed)];
     const weakCh = weak.map(k => CHAPTERS.find(c => c.sprint === k)).filter(Boolean);
@@ -504,3 +574,4 @@ function sprint(arg) {
 
 renderHUD();
 go("home");
+loadProgress().then(() => { renderHUD(); if (app.querySelector(".hero")) home(); });
