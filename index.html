@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Packet Quest: Network+ Brain Dump Game</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 56%22%3E%3Crect x=%224%22 y=%226%22 width=%2256%22 height=%2238%22 rx=%229%22 fill=%22%23ffc15e%22/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://api.fontshare.com" />
+<link href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@500,700,800&f[]=satoshi@400,500,700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="hud">
+  <button class="brand" data-go="home" aria-label="Packet Quest home">
+    <svg class="pip-mini" viewBox="0 0 64 56" aria-hidden="true"><use href="#pip" /></svg>
+    <span>Packet Quest</span>
+  </button>
+  <div class="hud-stats">
+    <div class="stat" title="Level"><span class="stat-k">Lv</span><span id="lvl">1</span><span class="stat-title" id="lvlTitle">Intern</span></div>
+    <div class="xpbar" aria-label="Experience"><div id="xpfill"></div></div>
+    <div class="stat" title="Streak"><svg viewBox="0 0 24 24" class="ico flame" aria-hidden="true"><path d="M12 2c1 4 5 5.5 5 10.5A5 5 0 0 1 7 12.5c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-9z"/></svg><span id="streak">0</span></div>
+    <button class="icon-btn" id="soundBtn" aria-label="Toggle sound" aria-pressed="true">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="soundWave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="app" tabindex="-1"></main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="pip" viewBox="0 0 64 56">
+      <rect x="4" y="6" width="56" height="38" rx="9" fill="#ffc15e"/>
+      <path d="M6 10 L32 30 L58 10" fill="none" stroke="#c98a22" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="23" cy="24" r="4.5" fill="#0e1420"/><circle cx="41" cy="24" r="4.5" fill="#0e1420"/>
+      <circle cx="24.4" cy="22.6" r="1.5" fill="#fff"/><circle cx="42.4" cy="22.6" r="1.5" fill="#fff"/>
+      <path d="M27 33 Q32 37 37 33" fill="none" stroke="#0e1420" stroke-width="2.4" stroke-linecap="round"/>
+      <rect x="16" y="44" width="7" height="8" rx="3" fill="#5ce1a6"/><rect x="41" y="44" width="7" height="8" rx="3" fill="#5ce1a6"/>
+    </symbol>
+  </defs>
+</svg>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
