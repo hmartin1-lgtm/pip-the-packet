@@ -10,6 +10,9 @@ const lOpts = n => LALL.filter(x => !x.startsWith(`Layer ${n} `));
 const PDUS = ["Data", "Segment", "Packet", "Frame", "Bits"];
 const OSI_THINGS = { 7: ["HTTP", "DNS", "SMTP", "FTP"], 6: ["TLS/SSL", "Encryption", "Data formatting"], 5: ["Session setup / teardown"],
   4: ["TCP", "UDP", "Port numbers"], 3: ["Router", "IP address", "ICMP"], 2: ["Switch", "MAC address", "ARP"], 1: ["Cable", "Hub", "Radio signal"] };
+const OSI_DEVICES = ["Router", "Switch", "Hub", "Cable", "Radio signal"];
+const OSI_PHRASE = { "Router": "A router works", "Switch": "A switch works", "Hub": "A hub works", "Cable": "A network cable works", "Radio signal": "A Wi-Fi radio signal works",
+  "Port numbers": "Port numbers work", "IP address": "An IP address works", "MAC address": "A MAC address works", "Encryption": "Encryption happens", "Data formatting": "Data formatting happens", "Session setup / teardown": "Setting up and tearing down sessions happens" };
 const thingsNotOn = n => Object.entries(OSI_THINGS).filter(([k]) => +k !== n).flatMap(([, v]) => v);
 const OSI_HOOK = {
   7: "Layer 7 Application is what the user's apps talk through: HTTP, DNS, SMTP, FTP. Top of the tower, closest to you.",
@@ -40,11 +43,24 @@ const MORE = {
     Q("pdu|ip", "A Packet carries which kind of address?", "IP address|ip", ["MAC address", "Port number", "Serial number", "Hostname"], OSI_HOOK[3]),
     Q("pdu|port", "A Segment carries which kind of address?", "Port number|port|ports|port numbers", ["MAC address", "IP address", "VLAN ID", "Hostname"], OSI_HOOK[4]),
     ...Object.entries(OSI_THINGS).flatMap(([n, things]) => things.map(t =>
-      Q("osi-thing|" + t, `${t} works at which OSI layer?`, L(+n), lOpts(+n), OSI_HOOK[n]))),
-    ...[7, 6, 4, 3, 2, 1].map(n => Object.assign(Q("osi-pick|" + n, `Which of these works at Layer ${n} (${LNAME[n]})?`, OSI_THINGS[n].join("|"), thingsNotOn(n), OSI_HOOK[n], false), { all: OSI_THINGS[n] })),
+      Q((OSI_DEVICES.includes(t) ? "osi-devl|" : "osi-thing|") + t, `${OSI_PHRASE[t] || t + " works"} at which OSI layer?`, L(+n), lOpts(+n), OSI_HOOK[n]))),
+    // device picks (Layers 3, 2, 1) and protocol picks (Layers 7, 6, 4, 3, 2) are separate now
+    ...[[3, ["Router"]], [2, ["Switch"]], [1, ["Hub", "Cable", "Radio signal"]]].map(([n, devs]) => Object.assign(
+      Q("osi-devpick|" + n, `Which DEVICE works at Layer ${n} (${LNAME[n]})?`, devs.join("|"), OSI_DEVICES.filter(x => !devs.includes(x)), OSI_HOOK[n], true), { all: devs })),
+    ...[[7, ["HTTP", "DNS", "SMTP", "FTP"]], [6, ["TLS/SSL"]], [4, ["TCP", "UDP"]], [3, ["IP", "ICMP"]], [2, ["ARP"]]].map(([n, ps]) => Object.assign(
+      Q("osi-protopick|" + n, `Which PROTOCOL works at Layer ${n} (${LNAME[n]})?`, ps.join("|"), ["HTTP", "DNS", "TLS/SSL", "TCP", "UDP", "IP", "ICMP", "ARP", "SMTP", "FTP"].filter(x => !ps.includes(x)), OSI_HOOK[n], true), { all: ps })),
     Q("osi-dev|3", "Which DEVICE forwards traffic using IP addresses, and at which layer?", "Router, Layer 3", ["Switch, Layer 2", "Hub, Layer 1", "Router, Layer 2", "Switch, Layer 3", "Hub, Layer 2"], OSI_HOOK[3], false),
     Q("osi-dev|2", "Which DEVICE forwards frames using MAC addresses, and at which layer?", "Switch, Layer 2", ["Router, Layer 3", "Hub, Layer 1", "Switch, Layer 4", "Router, Layer 2", "Hub, Layer 2"], OSI_HOOK[2], false),
     Q("osi-dev|1", "Which DEVICE just repeats bits out every port, and at which layer?", "Hub, Layer 1", ["Switch, Layer 2", "Router, Layer 3", "Hub, Layer 2", "Switch, Layer 1", "Router, Layer 1"], OSI_HOOK[1], false),
+    Q("osi-devpdu|router", "A router forwards which PDU?", "Packets|packet", ["Frames", "Bits", "Segments", "Data"], OSI_HOOK[3] + " Router = Layer 3 = Packets."),
+    Q("osi-devpdu|switch", "A switch forwards which PDU?", "Frames|frame", ["Packets", "Bits", "Segments", "Data"], OSI_HOOK[2] + " Switch = Layer 2 = Frames."),
+    Q("osi-devpdu|hub", "A hub repeats which PDU?", "Bits|bit", ["Frames", "Packets", "Segments", "Data"], OSI_HOOK[1] + " Hub = Layer 1 = Bits."),
+    Q("osi-devjob|router", "Which device connects two different networks (subnets) together?", "Router", ["Switch", "Hub", "Cable"], OSI_HOOK[3]),
+    Q("osi-devjob|switch", "Which device sends a frame ONLY out the port where the destination MAC lives?", "Switch", ["Hub", "Router", "Cable"], OSI_HOOK[2]),
+    Q("osi-devjob|hub", "Which device blindly sends everything out every port?", "Hub", ["Switch", "Router", "Firewall"], OSI_HOOK[1]),
+    Q("pdu|tcp", "TCP at Layer 4 chops data into which PDU?", "Segments|segment", ["Packets", "Frames", "Bits", "Data"], PDU_HOOK),
+    Q("pdu|macL", "Which layer's PDU (the Frame) carries the MAC address?", L(2), lOpts(2), PDU_HOOK),
+    Q("pdu|ipL", "Which layer's PDU (the Packet) carries the IP address?", L(3), lOpts(3), PDU_HOOK),
     Q("osi-proto|arp", "Which Layer 2 protocol finds the MAC address for an IP address?", "ARP", ["ICMP", "DNS", "TCP", "NTP", "DHCP"], OSI_HOOK[2]),
     Q("osi-proto|icmp", "ping uses which Layer 3 protocol?", "ICMP", ["ARP", "UDP", "TCP", "SMTP", "TLS"], OSI_HOOK[3]),
     Q("osi-proto|tcp", "Which Layer 4 protocol is connection-oriented and reliable?", "TCP", ["UDP", "ICMP", "ARP", "IP", "HTTP"], OSI_HOOK[4]),
@@ -327,3 +343,14 @@ SPRINT.osi = { title: "OSI model", cols: ["#", "Layer", "PDU", "Devices", "Proto
   [{ given: "2" }, "Data Link", "Frame|frames", { kw: ["switch"], show: "Switch" }, { kw: ["mac", "arp"], show: "MAC addresses, ARP" }],
   [{ given: "1" }, "Physical", "Bits|bit", { kw: ["cable", "hub", "radio", "wire"], show: "Cable, hub, radio" }, { given: "-" }],
 ] };
+
+// Round mix: each category gets a fixed share of every round so nothing gets crowded out.
+(() => {
+  const osi = CHAPTERS.find(c => c.id === "osi");
+  const catOf = k => /^pdu/.test(k) ? "pdu" : /^osi-dev/.test(k) ? "device" : /^osi-(thing|proto|protopick)/.test(k) ? "protocol" : /^osi-name/.test(k) ? "name" : "other";
+  osi.facts.forEach(f => f.cat = catOf(f.key));
+  osi.mix = { pdu: 3, device: 3, protocol: 2, name: 1, other: 1 };
+  osi.orders.forEach(o => o.cat = /PDU/.test(o.prompt) ? "pdu" : "name");
+  const ports = CHAPTERS.find(c => c.id === "ports");
+  ports.mix = { port: 5, portscn: 3, tcpudp: 2 };
+})();

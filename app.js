@@ -303,10 +303,10 @@ function chapter(id) {
         <div class="mbar" aria-hidden="true"><div style="width:${m.mastered / m.total * 100}%"></div></div></div>
     </div>
     <div class="row">
-      <button class="btn primary" id="startRound">Start the round (${Math.min(T.n, drillN + (c.orders ? 1 : 0))} questions)</button>
+      <button class="btn primary" id="startRound">Start the quiz (${QUIZ_ROUNDS} rounds, up to ${T.n} questions each)</button>
       ${c.sprint ? `<button class="btn ghost" data-go="sprint" data-arg="${c.sprint}">Chapter boss: fill the table</button>` : ""}
     </div>
-    <p class="muted small-note">Every round draws from a pool of ${c.facts.length + (c.orders ? c.orders.length : 0)} questions, starting with the ones you haven't seen or keep missing, so each replay is different.</p>
+    <p class="muted small-note">Missed questions keep coming back until you get them right. Each round draws different questions from a pool of ${c.facts.length + (c.orders ? c.orders.length : 0)} questions, starting with the ones you haven't seen or keep missing, so each replay is different.</p>
   </article>`;
   $("#startRound").addEventListener("click", () => playRound(c));
   keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c); };
@@ -326,22 +326,37 @@ function makeQ(c, f, forceMcq, T = TIERS[0]) {
   if (opts.length < 2) return { kind: "type", fact: f, c };
   return { kind: "mcq", fact: f, opts, c };
 }
-function buildRound(c, T) {
-  const gs = groups(c).map(facts => {
+function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
+  let gsAll = groups(c);
+  // skip items already asked earlier in this quiz, unless the chapter is too small
+  const fresh = gsAll.filter(g => !used.has(itemKey(g[0])));
+  const gs0 = fresh.length >= Math.min(T.n, 4) ? fresh : gsAll;
+  const gs = gs0.map(facts => {
     const st = groupStats(facts);
     const score = st.seen === 0 ? 0 : 1 + st.right / st.seen + Math.min(st.seen, 6) * 0.08;
     return { facts, score: score + Math.random() * 0.35 };
   }).sort((a, b) => a.score - b.score);
-  const orderQ = c.orders && Math.random() < 0.75 ? { kind: "order", order: c.orders[Math.floor(Math.random() * c.orders.length)], c } : null;
-  const take = Math.max(1, (orderQ ? T.n - 1 : T.n));
+  const freshOrders = (c.orders || []).filter(o => !usedOrders.has(o.prompt));
+  const ordList = freshOrders.length ? freshOrders : (c.orders || []);
+  const ord = ordList.length && (freshOrders.length ? Math.random() < 0.8 : Math.random() < 0.3) ? ordList[Math.floor(Math.random() * ordList.length)] : null;
+  const orderQ = ord ? { kind: "order", order: ord, c } : null;
+  // small chapters: spread items across the 3 rounds instead of repeating them
+  const perRound = Math.max(5, Math.ceil(gsAll.length / QUIZ_ROUNDS));
+  const take = Math.max(1, Math.min(T.n, perRound) - (orderQ ? 1 : 0), 1);
+  const catOf = g => g.facts[0].cat || String(g.facts[0].key || "").split("|")[0] || "x";
+  // quota per category (largest remainder), so every type of question shows up each round
+  const cats = [...new Set(gs.map(catOf))];
+  const w = k => c.mix ? (c.mix[k] ?? c.mix.other ?? 1) : 1;
+  const totalW = cats.reduce((a, k) => a + w(k), 0);
+  const quota = {}; let given = 0;
+  const raw = cats.map(k => { const q = take * w(k) / totalW + (ord && ord.cat === k ? -1 : 0); quota[k] = Math.max(0, Math.floor(q)); given += quota[k]; return [k, q - Math.floor(q)]; });
+  raw.sort((a, b) => b[1] - a[1] || Math.random() - 0.5).forEach(([k]) => { if (given < take) { quota[k]++; given++; } });
   const chosen = []; let basics = 0;
-  for (const g of gs) {
-    if (chosen.length >= take) break;
-    const isBasic = g.facts.every(f => f.basic);
-    if (isBasic && basics >= T.basic) continue;
-    if (isBasic) basics++;
-    chosen.push(g);
-  }
+  const okBasic = g => { const b = g.facts.every(f => f.basic); return !b || basics < T.basic; };
+  const add = g => { if (g.facts.every(f => f.basic)) basics++; chosen.push(g); };
+  for (const k of cats) { let n = quota[k]; for (const g of gs) { if (!n) break; if (catOf(g) === k && okBasic(g)) { add(g); n--; } } }
+  for (const g of gs) { if (chosen.length >= take) break; if (!chosen.includes(g) && okBasic(g)) add(g); }
+  chosen.length = Math.min(chosen.length, take);
   shuffle(chosen);
   const qs = chosen.map(g => {
     // within an item, prefer the direction you've seen least
@@ -352,64 +367,97 @@ function buildRound(c, T) {
   return qs;
 }
 
-// ---------- round player (story) ----------
-function playRound(c, all = false) {
+// ---------- quiz player (story): 3 rounds, missed questions repeat until right ----------
+const QUIZ_ROUNDS = 3;
+function playRound(c) {
   const t = tierFor(c), T = TIERS[t];
-  const queue = buildRound(c, T);
-  const total = queue.length;
-  const results = []; // first-try results
-  const missed = [];
+  const used = new Set(); const usedOrders = new Set();
   const xp0 = state.xp;
-  let idx = 0; let retried = 0;
+  let firstRight = 0, firstTotal = 0;
+  const missedAll = [];
+  let round = 0;
 
-  function next() {
-    if (idx >= queue.length) return finish();
-    const q = queue[idx];
-    const dots = total <= 24
-      ? queue.slice(0, total).map((_, i) => `<i class="${i < results.length ? (results[i] ? "ok" : "bad") : i === idx ? "cur" : ""}"></i>`).join("")
-      : `<span class="combo">${Math.min(idx + 1, total)} / ${total} · ${results.filter(Boolean).length} right</span>`;
-    renderQuestion(q, {
-      header: `<div class="dots">${dots}<span class="tier t${t}" style="margin-left:8px">${T.name}</span>${retried ? `<span class="muted" style="font-size:.8rem;margin-left:6px">+${retried} retry</span>` : ""}</div>`,
-      kicker: idx >= total ? "Pip came back around. Try again" : `${c.title} · Question ${idx + 1} of ${total}`,
-      time: T.time ? (q.kind === "order" ? T.time * 2 : T.time) : 0,
-      mult: T.mult,
-      onAnswer(ok) {
-        if (q.fact) record(q.fact, ok);
-        if (idx < total) results.push(ok);
-        if (!ok && idx < total) { missed.push(q); queue.push(q.kind === "mcq" ? { ...q, opts: shuffle(q.opts) } : q); retried++; }
-      },
-      onNext() { idx++; next(); },
-      exit: "map"
-    });
+  function startRound() {
+    round++;
+    const queue = buildRound(c, T, used, usedOrders);
+    queue.forEach(q => { if (q.fact) used.add(itemKey(q.fact)); else usedOrders.add(q.order.prompt); });
+    const total = queue.length;
+    const results = [];
+    let idx = 0, retried = 0;
+    const fixed = new Set(); // queue entries answered correctly at least once
+    function next() {
+      if (idx >= queue.length) return endRound();
+      const q = queue[idx];
+      const first = idx < total;
+      const dots = queue.slice(0, total).map((_, i) => `<i class="${i < results.length ? (results[i] ? "ok" : "bad") : i === idx ? "cur" : ""}"></i>`).join("");
+      const left = queue.length - idx;
+      renderQuestion(q, {
+        header: `<div class="dots"><span class="combo" style="margin-right:8px">Round ${round}/${QUIZ_ROUNDS}</span>${dots}<span class="tier t${t}" style="margin-left:8px">${T.name}</span>${retried ? `<span class="muted" style="font-size:.8rem;margin-left:6px">${left - (first ? total - idx : 0)} to fix</span>` : ""}</div>`,
+        kicker: first ? `${c.title} · Round ${round} · Question ${idx + 1} of ${total}` : "Pip came back around. Get this one right to finish the round",
+        time: T.time ? (q.kind === "order" ? T.time * 2 : T.time) : 0,
+        mult: first ? T.mult : T.mult * 0.5,
+        onAnswer(ok) {
+          if (q.fact) record(q.fact, ok);
+          if (first) { results.push(ok); firstTotal++; if (ok) firstRight++; }
+          if (!ok) {
+            if (first) missedAll.push(q);
+            queue.push(q.kind === "mcq" ? { ...q, opts: shuffle(q.opts) } : q); // keeps coming back until it's right
+            retried++;
+          }
+        },
+        onNext() { idx++; next(); },
+        exit: "map"
+      });
+    }
+    function endRound() {
+      scheduleSave();
+      if (round >= QUIZ_ROUNDS) return finish();
+      const right = results.filter(Boolean).length;
+      app.innerHTML = `
+      <section class="result">
+        <span class="kicker">${esc(c.title)} · Round ${round} of ${QUIZ_ROUNDS} done</span>
+        <h1>${right === total ? "Clean round." : "Every miss fixed."}</h1>
+        <p class="score">${right} / ${total} on the first try${retried ? ` · ${retried} retr${retried === 1 ? "y" : "ies"} until right` : ""}</p>
+        <p class="muted">Round ${round + 1} uses different questions from the same chapter.</p>
+        <div class="row"><button class="btn primary" id="nextRound">Start round ${round + 1}</button><button class="btn" data-go="map">Stop for now</button></div>
+      </section>`;
+      $("#nextRound").addEventListener("click", startRound);
+      $("#nextRound").focus();
+      keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) startRound(); };
+    }
+    next();
   }
+
   function finish() {
-    const right = results.filter(Boolean).length;
-    const pct = right / total;
+    const pct = firstTotal ? firstRight / firstTotal : 0;
     const s = pct >= 0.95 ? 3 : pct >= 0.7 ? 2 : pct > 0 ? 1 : 0;
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
     state.plays[c.id] = (state.plays[c.id] || 0) + 1;
     if (s === 3) addXP(25 * T.mult); else scheduleSave();
     const m = chapterMastery(c);
     const nextT = TIERS[tierFor(c)];
+    const dumpArg = c.sprint || "";
     app.innerHTML = `
     <section class="result">
-      <span class="kicker">${esc(c.title)} complete · ${T.name}</span>
+      <span class="kicker">${esc(c.title)} · ${T.name}</span>
       <div class="big-stars">${stars(s)}</div>
-      <h1>${s === 3 ? "Perfect run." : s === 2 ? "Nice work." : "You showed up. That counts."}</h1>
-      <p class="score">${right} / ${total} on the first try · +${state.xp - xp0} XP</p>
+      <h1>Quiz complete.</h1>
+      <p class="score">All ${QUIZ_ROUNDS} rounds done and every question answered correctly · ${firstRight} / ${firstTotal} on the first try · +${state.xp - xp0} XP</p>
       <p class="muted">${esc(c.outro)}</p>
       <p class="muted">Mastered ${m.mastered} of ${m.total} items${m.unseen ? `, ${m.unseen} still unseen` : ""}. Next replay: <b class="tier t${tierFor(c)}">${nextT.name}</b></p>
-      ${missed.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missed.map(q => `<li>${q.kind === "order" ? esc(q.order.prompt) + " <b>" + esc(q.order.items.join(" > ")) + "</b>" : esc(q.fact.ask) + " <b>" + esc(show(q.fact.a)) + "</b>" + (q.fact.hook ? `<span class="li-hook">${esc(q.fact.hook)}</span>` : "")}</li>`).join("")}</ul></div>` : ""}
+      ${missedAll.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missedAll.map(q => `<li>${q.kind === "order" ? esc(q.order.prompt) + " <b>" + esc(q.order.items.join(" > ")) + "</b>" : esc(q.fact.ask) + " <b>" + esc(show(q.fact.a)) + "</b>" + (q.fact.hook ? `<span class="li-hook">${esc(q.fact.hook)}</span>` : "")}</li>`).join("")}</ul></div>` : ""}
+      <h2 style="margin-top:22px;font-size:1.25rem">Want to repeat the quiz or go to Brain Dump mode?</h2>
       <div class="row">
-        <button class="btn primary" id="again">Play again</button>
-        ${c.sprint ? `<button class="btn amber" data-go="sprint" data-arg="${c.sprint}">Chapter boss: fill the table</button>` : ""}
-        <button class="btn" data-go="map">Back to map</button>
+        <button class="btn primary" id="again">Repeat the quiz</button>
+        <button class="btn amber" data-go="sprint" ${dumpArg ? `data-arg="${dumpArg}"` : ""}>${dumpArg ? `Brain Dump mode: ${esc(SPRINT[dumpArg].title)}` : "Brain Dump mode"}</button>
+        <button class="btn ghost" data-go="map">Back to map</button>
       </div>
     </section>`;
-    $("#again").addEventListener("click", () => playRound(c, all));
-    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c, all); };
+    $("#again").addEventListener("click", () => playRound(c));
+    $("#again").focus();
+    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c); };
   }
-  next();
+  startRound();
 }
 
 // ---------- question renderer (shared by story + lightning) ----------
