@@ -4,8 +4,9 @@
 function pairs(pool, rows, askTpl, revTpl, typeFwd, typeRev) {
   const out = [];
   rows.forEach(([k, v]) => {
-    out.push({ ask: askTpl.replace("{k}", k), a: v, pool: pool + ":v", type: !!typeFwd });
-    if (revTpl) out.push({ ask: revTpl.replace("{v}", v.split("|")[0]), a: k, pool: pool + ":k", type: !!typeRev });
+    const key = pool + "|" + k;
+    out.push({ ask: askTpl.replace("{k}", k), a: v, pool: pool + ":v", type: !!typeFwd, key, item: k });
+    if (revTpl) out.push({ ask: revTpl.replace("{v}", v.split("|")[0]), a: k, pool: pool + ":k", type: !!typeRev, key, item: k });
   });
   return out;
 }
@@ -76,9 +77,10 @@ const CHAPTERS = [
       "The harbor master hands you the docking log. If a ship parks at the wrong pier, the cargo gets lost, so you need to know every pier by heart.",
       "Tricks from the dockworkers: SSH is 22 (two S's, two 2's). Telnet is its insecure little brother next door at 23. SMTP mail ships at 25. Secure versions usually sit at bigger numbers: LDAP 389 becomes LDAPS 636, HTTP 80 becomes HTTPS 443."
     ],
-    hook: "Say it out loud three times: 22 SSH, 53 DNS, 80 HTTP, 443 HTTPS. Then add RDP 3389 (remote desktop, 'three-three-eight-nine, take over the screen').",
+    hook: "Every port has its own trick. Start with the big four out loud: 22 SSH, 53 DNS, 80 HTTP, 443 HTTPS. Miss one and Pip will show you that port's trick.",
     outro: "Every ship is docked at the right pier. The harbor master tips their hat.",
-    facts: pairs("port", PORTS, "{k} docks at port...", "Which protocol docks at port {v}?", true, false),
+    facts: pairs("port", PORTS.concat([["RADIUS", "1812/1813|1812 1813"], ["TACACS+", "49"]]), "{k} docks at port...", "Which protocol docks at port {v}?", true, false),
+    drillLabel: "every port",
     sprint: "ports"
   },
   {
@@ -375,4 +377,88 @@ const SPRINT = {
   fiber: { title: "Fiber Ethernet", cols: ["Standard", "Fiber", "nm", "Distance"], rows: FIBER.map(r => [{ given: r[0] }, r[1], r[2], r[3]]) },
   poe: { title: "PoE", cols: ["Name", "Standard", "Power"], rows: POE.map(r => [{ given: r[0] }, r[1], r[2]]) },
 };
+// ---------- Per-item memory hooks (shown when you miss that exact item) ----------
+const ITEM_HOOKS = {
+  port: {
+    "FTP": "FTP needs two lanes: 20 carries the data, 21 is the control channel. 'Twenty-twenty-one, the file transfer's done.'",
+    "SFTP / SSH": "SSH has two S's, so it gets two 2's: 22. SFTP rides inside SSH, so it docks at 22 too.",
+    "Telnet": "Telnet is SSH's insecure little brother living right next door: 23. Same job, no encryption.",
+    "SMTP": "SMTP sends mail at 25. Picture mail delivered on Christmas, the 25th.",
+    "DNS": "DNS is the phone book of the internet, and the phone book is on page 53. Say 'D-N-S, fifty-three' three times.",
+    "DHCP": "DHCP 67 is the server and 68 is the client. The server talks first, so it gets the lower number.",
+    "TFTP": "Trivial FTP is the no-login, no-frills cousin of FTP. It sits just past DHCP: 67, 68, 69.",
+    "HTTP": "HTTP is plain web at 80. Picture an '80s website: no lock, no security.",
+    "NTP": "Network Time Protocol counts time: 1-2-3. NTP = 123.",
+    "SNMP": "SNMP 161 is the manager asking 'how are you?' 162 is the trap, when the device yells first.",
+    "LDAP": "LDAP is the directory at 389. Its locked version, LDAPS, is 636.",
+    "HTTPS": "HTTPS is the padlock web: 443. Plain HTTP is 80, the S jumps it to 443.",
+    "SMB": "SMB is Windows file sharing at 445, right next door to HTTPS 443.",
+    "Syslog": "Syslog writes the logbook on May 14th: 5/14 = 514.",
+    "SMTPS": "SMTP 25 grew up and got secure: mail submission moved to 587. '5-8-7, secure mail to heaven.'",
+    "LDAPS": "LDAPS 636 reads the same forwards and backwards, locked from both sides. Plain LDAP is 389.",
+    "SQL Server": "Microsoft SQL Server is 1433. Picture one database holding 4 tables with 33 rows each: 1-4-33.",
+    "RDP": "RDP 3389: 'three-three-eight-nine, take over the screen.'",
+    "SIP": "SIP sets up VoIP calls: 5060 plain, 5061 encrypted. 'Sip your coffee at 50-60.'",
+    "RADIUS": "RADIUS uses UDP 1812 for login and 1813 for accounting. Think of the War of 1812.",
+    "TACACS+": "TACACS+ is Cisco's TCP 49. 'TAC-forty-nine': it encrypts the whole payload."
+  },
+  conn: {
+    "RJ45": "RJ45 is the bigger 8-pin Ethernet plug, the one in your laptop's network jack.",
+    "RJ11": "RJ11 is the smaller phone plug. Phones are 'one-one' calls.",
+    "F-type": "F-type screws onto coax for your cable modem or TV. F for 'Front of the TV'.",
+    "BNC": "BNC is the old twist-lock coax plug. 'Bayonet: Now Connected', twist and click.",
+    "SC": "SC = Square Connector, push-pull.",
+    "LC": "LC = Little Connector with a latch, the one that fits SFP modules.",
+    "ST": "ST = Stick-and-Twist, round bayonet.",
+    "MPO": "MPO = Multi-fiber Push On: many fibers in one ferrule.",
+    "SFP / SFP+": "SFP is 1 G; add the plus and it's 10 G.",
+    "QSFP / QSFP28": "Q = Quad (four lanes): QSFP is 40 G, QSFP28 is 100 G.",
+    "DAC / twinax": "DAC is Direct Attach Copper: a short copper cable between a switch and a server."
+  },
+  dnsr: {
+    "A": "One A = the original, IPv4.",
+    "AAAA": "Four A's for the four-times-bigger address: IPv6.",
+    "CNAME": "CNAME = Canonical NAME, a nickname that points to the real name.",
+    "MX": "MX = Mail eXchanger: where the email goes.",
+    "NS": "NS = Name Server: who is in charge of this zone.",
+    "PTR": "PTR = PoinTeR backwards: from IP back to a name (reverse lookup).",
+    "TXT": "TXT is free text, like SPF records that prove who can send your mail."
+  },
+  cmd: {
+    "ping": "ping is like sonar: 'are you there?'",
+    "traceroute": "traceroute traces the route hop by hop and shows where it stops.",
+    "nslookup / dig": "nslookup = name server lookup. dig digs into DNS.",
+    "ipconfig / ifconfig / ip": "ipconfig on Windows, ifconfig/ip on Linux: show my IP settings.",
+    "arp -a": "ARP maps IP to MAC; arp -a shows All the cache.",
+    "netstat": "netstat = network statistics: open connections and listening ports.",
+    "tcpdump": "tcpdump dumps TCP traffic: command-line packet capture.",
+    "nmap": "nmap = network mapper: scans hosts and open ports."
+  },
+  sec: {
+    "RADIUS": "RADIUS (UDP 1812/1813) only hides the password. Think 'Radius = just the center'.",
+    "TACACS+": "TACACS+ (TCP 49, Cisco) encrypts the Total payload.",
+    "SAML": "SAML = web single sign-on written in XML.",
+    "SNMPv3": "v3 is the version that finally added a lock and a password.",
+    "WPA3": "WPA3 uses SAE, the newer, stronger handshake.",
+    "WPA2": "WPA2 uses AES-CCMP.",
+    "IPSec AH": "AH = Authentication Header: proves integrity, does not encrypt.",
+    "IPSec ESP": "ESP = Encapsulating Security Payload: this is the one that encrypts.",
+    "IKE": "IKE handles the Key Exchange."
+  },
+  ieee: {
+    "802.3": "802.3 = Ethernet, the wired one.",
+    "802.11": "802.11 = Wi-Fi. Two antennas: 1 1.",
+    "802.1Q": "1Q = the Queue of VLAN tags on a trunk.",
+    "802.1X": "1X = the bouncer at the port: EAP + RADIUS.",
+    "802.1D / 802.1w": "1D is the original spanning tree; 1w is the rapid (w for 'whoosh') version.",
+    "802.3ad (802.1AX)": "ad = 'add' links together: LACP aggregation.",
+    "802.3af/at/bt": "af, at, bt: PoE 15.4 W, PoE+ 30 W, PoE++ 60/100 W."
+  }
+};
+CHAPTERS.forEach(c => c.facts.forEach(f => {
+  if (!f.key) return;
+  const [pool, item] = [f.key.split("|")[0], f.item];
+  if (ITEM_HOOKS[pool] && ITEM_HOOKS[pool][item]) f.hook = ITEM_HOOKS[pool][item];
+}));
+
 const SPRINT_ORDER = ["osi", "ports", "subnet", "tshoot", "ad", "syslog", "wifi", "copper", "fiber", "poe"];

@@ -28,7 +28,9 @@ function cellCorrect(input, cell) {
 }
 
 // ---------- player state ----------
-const state = { xp: 0, streak: 0, best: 0, sound: true, stars: {}, sprintBest: {} };
+const state = { xp: 0, streak: 0, best: 0, sound: true, stars: {}, sprintBest: {}, plays: {}, mastery: {} };
+// fact id: short stable hash of the question text
+function fid(f) { if (f._id) return f._id; let h = 5381; for (const ch of f.ask + "|" + f.a) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return (f._id = h.toString(36)); }
 // ---------- saving (server, keyed by browser) ----------
 const API = (() => {
   const raw = window.__API_BASE__ || "";
@@ -36,13 +38,16 @@ const API = (() => {
   if (raw.startsWith("__PORT_")) return local ? "http://localhost:8000" : null;
   return raw;
 })();
-const SAVE_KEYS = ["xp", "best", "stars", "sprintBest", "sound"];
+const SAVE_KEYS = ["xp", "best", "stars", "sprintBest", "sound", "plays", "mastery"];
 function snapshot() { const o = {}; SAVE_KEYS.forEach(k => o[k] = state[k]); o.v = 1; return o; }
 function mergeIn(d) {
   if (!d || typeof d !== "object") return;
   if (Number.isFinite(d.xp)) state.xp = Math.max(state.xp, d.xp);
   if (Number.isFinite(d.best)) state.best = Math.max(state.best, d.best);
-  ["stars", "sprintBest"].forEach(k => {
+  if (d.mastery && typeof d.mastery === "object") for (const [id, v] of Object.entries(d.mastery)) {
+    if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && (!state.mastery[id] || v[0] > state.mastery[id][0])) state.mastery[id] = [v[0], v[1]];
+  }
+  ["stars", "sprintBest", "plays"].forEach(k => {
     if (d[k] && typeof d[k] === "object") for (const [id, v] of Object.entries(d[k])) if (Number.isFinite(v)) state[k][id] = Math.max(state[k][id] || 0, v);
   });
   if (typeof d.sound === "boolean") { state.sound = d.sound; $("#soundBtn").setAttribute("aria-pressed", state.sound); }
@@ -80,25 +85,34 @@ function readCode(code) {
 }
 
 const LEVELS = ["Intern", "Help Desk", "Junior Tech", "Network Tech", "Senior Tech", "Network Engineer", "Architect", "Network Wizard"];
+// Each level costs 100 XP more than the last: 150, 250, 350, 450...
+const levelCost = lv => 150 + 100 * (lv - 1);
+function levelInfo(xp = state.xp) {
+  let lv = 1, rest = xp;
+  while (rest >= levelCost(lv)) { rest -= levelCost(lv); lv++; }
+  return { lv, into: rest, need: levelCost(lv) };
+}
+const levelName = lv => LEVELS[Math.min(lv - 1, LEVELS.length - 1)];
 function addXP(n) {
-  const before = Math.floor(state.xp / 100);
-  state.xp += n;
-  const after = Math.floor(state.xp / 100);
-  if (after > before) toast(`Level up: ${LEVELS[Math.min(after, LEVELS.length - 1)]}`);
+  const before = levelInfo().lv;
+  state.xp += Math.round(n);
+  const after = levelInfo().lv;
+  if (after > before) toast(`Level ${after}: ${levelName(after)}. Replays just got harder`);
   renderHUD();
 }
 function renderHUD() {
-  const lv = Math.floor(state.xp / 100);
-  $("#lvl").textContent = lv + 1;
-  $("#lvlTitle").textContent = LEVELS[Math.min(lv, LEVELS.length - 1)];
-  $("#xpfill").style.width = (state.xp % 100) + "%";
+  const { lv, into, need } = levelInfo();
+  $("#lvl").textContent = lv;
+  $("#lvlTitle").textContent = levelName(lv);
+  $("#xpfill").style.width = (into / need * 100) + "%";
+  $(".xpbar").title = `${into} / ${need} XP to level ${lv + 1}`;
   $("#streak").textContent = state.streak;
   scheduleSave();
 }
-function hit(ok) {
+function hit(ok, mult = 1) {
   if (ok) {
     state.streak++; state.best = Math.max(state.best, state.streak);
-    addXP(10 + (state.streak % 5 === 0 ? 15 : 0));
+    addXP(10 * mult + (state.streak % 5 === 0 ? 15 : 0));
     if (state.streak % 5 === 0) toast(`${state.streak} in a row. +15 bonus XP`);
   } else { state.streak = 0; renderHUD(); }
   beep(ok);
@@ -130,6 +144,7 @@ let cleanup = null;
 let keyHandler = null;
 function go(view, arg) {
   if (cleanup) { cleanup(); cleanup = null; }
+  clearInterval(window.__qTimer);
   keyHandler = null;
   ({ home, map, chapter, sprint, lightning }[view] || home)(arg);
   window.scrollTo(0, 0);
@@ -205,7 +220,7 @@ function map() {
     ${main.map((c, i) => `
       <button class="station ${state.stars[c.id] ? "done" : ""}" data-go="chapter" data-arg="${c.id}">
         <span class="num">${i + 1}</span>
-        <span><h3>${esc(c.title)}</h3><span class="sub">${esc(SPRINT[c.sprint].title)} · pairs with ${esc(c.day)}</span></span>
+        <span><h3>${esc(c.title)}</h3><span class="sub">${esc(SPRINT[c.sprint].title)} · pairs with ${esc(c.day)} · ${chapterMastery(c).mastered}/${chapterMastery(c).total} mastered${state.plays[c.id] ? ` · next: <b class="tier t${tierFor(c)}">${TIERS[tierFor(c)].name}</b>` : ""}</span></span>
         <span class="stars" aria-label="${state.stars[c.id] || 0} of 3 stars">${stars(state.stars[c.id] || 0)}</span>
       </button>`).join("")}
     <button class="station boss" data-go="sprint" data-arg="all">
@@ -219,14 +234,52 @@ function map() {
     ${side.map(c => `
       <button class="side" data-go="chapter" data-arg="${c.id}">
         <h3>${esc(c.title)}</h3><span class="sub">${esc(c.place)}</span>
-        <span class="meta"><span>${esc(c.day)}</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span>
+        <span class="meta"><span>${esc(c.day)}${state.plays[c.id] ? ` · <b class="tier t${tierFor(c)}">${TIERS[tierFor(c)].name}</b>` : ""}</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span>
       </button>`).join("")}
   </div>`;
+}
+
+// ---------- difficulty tiers ----------
+const TIERS = [
+  { name: "Rookie", desc: "8 questions, mostly multiple choice.", n: 8, type: 0.4, opts: 4, time: 0, mult: 1, basic: 99 },
+  { name: "Standard", desc: "10 questions, more typing.", n: 10, type: 0.6, opts: 4, time: 0, mult: 1.2, basic: 4 },
+  { name: "Tough", desc: "10 questions, mostly typing, 5 answer choices, fewer easy name questions.", n: 10, type: 0.75, opts: 5, time: 0, mult: 1.4, basic: 2 },
+  { name: "Expert", desc: "10 questions, mostly typing, 25 seconds each.", n: 10, type: 0.9, opts: 5, time: 25, mult: 1.7, basic: 1 },
+  { name: "Master", desc: "10 questions, type every answer you can, 15 seconds each.", n: 10, type: 1, opts: 6, time: 15, mult: 2, basic: 1 },
+];
+// First play of a chapter is always Rookie. Replays scale with your level.
+function tierFor(c) {
+  if (!state.plays[c.id]) return 0;
+  return Math.max(1, Math.min(4, 1 + Math.floor((levelInfo().lv - 1) / 2)));
+}
+
+// ---------- mastery tracking ----------
+const itemKey = f => f.key || fid(f);
+function record(f, ok) {
+  const id = fid(f); const m = state.mastery[id] || [0, 0];
+  m[0]++; if (ok) m[1]++; state.mastery[id] = m;
+}
+function groups(c) {
+  const g = new Map();
+  c.facts.forEach(f => { const k = itemKey(f); if (!g.has(k)) g.set(k, []); g.get(k).push(f); });
+  return [...g.values()];
+}
+function groupStats(facts) {
+  let seen = 0, right = 0;
+  facts.forEach(f => { const m = state.mastery[fid(f)]; if (m) { seen += m[0]; right += m[1]; } });
+  return { seen, right, mastered: right >= 2 && right / seen >= 0.75 };
+}
+function chapterMastery(c) {
+  const gs = groups(c).map(groupStats);
+  return { total: gs.length, mastered: gs.filter(g => g.mastered).length, unseen: gs.filter(g => !g.seen).length };
 }
 
 // ---------- chapter: story intro ----------
 function chapter(id) {
   const c = CHAPTERS.find(x => x.id === id);
+  const t = tierFor(c), T = TIERS[t];
+  const m = chapterMastery(c);
+  const drillN = m.total;
   app.innerHTML = `
   <article class="story">
     <button class="btn ghost sm back" data-go="map">Back to map</button>
@@ -234,10 +287,16 @@ function chapter(id) {
     <h1>${esc(c.title)}</h1>
     <div>${c.story.map(p => `<div class="scene">${PIP.replace("CLS", "avatar")}<p>${esc(p)}</p></div>`).join("")}</div>
     <div class="hook"><span class="kicker">Memory hook</span><p>${esc(c.hook)}</p></div>
-    <div class="row">
-      <button class="btn primary" id="startRound">Start the round (8 questions)</button>
-      ${c.sprint ? `<button class="btn" data-go="sprint" data-arg="${c.sprint}">Skip to chapter boss: fill the table</button>` : ""}
+    <div class="chapter-meta">
+      <div><span class="kicker">Difficulty</span><p><b class="tier t${t}">${T.name}</b> ${esc(T.desc)}${t ? ` XP x${T.mult}.` : " Replays get harder as you level up."}</p></div>
+      <div><span class="kicker">Mastery</span><p><b>${m.mastered} / ${m.total}</b> items mastered${m.unseen ? ` · ${m.unseen} not seen yet` : ""}</p>
+        <div class="mbar" aria-hidden="true"><div style="width:${m.mastered / m.total * 100}%"></div></div></div>
     </div>
+    <div class="row">
+      <button class="btn primary" id="startRound">Start the round (${Math.min(T.n, drillN + (c.orders ? 1 : 0))} questions)</button>
+      ${c.sprint ? `<button class="btn ghost" data-go="sprint" data-arg="${c.sprint}">Chapter boss: fill the table</button>` : ""}
+    </div>
+    <p class="muted small-note">Every round draws from a pool of ${c.facts.length + (c.orders ? c.orders.length : 0)} questions, starting with the ones you haven't seen or keep missing, so each replay is different.</p>
   </article>`;
   $("#startRound").addEventListener("click", () => playRound(c));
   keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c); };
@@ -249,43 +308,65 @@ function poolFor(c, pool) {
   if (c.extraPools && c.extraPools[pool]) vals.push(...c.extraPools[pool]);
   return [...new Set(vals)];
 }
-function makeQ(c, f, forceMcq) {
-  const pool = poolFor(c, f.pool).filter(v => !matches(v, f.a));
+function makeQ(c, f, forceMcq, T = TIERS[0]) {
+  const pool = (f.opts ? f.opts.slice() : poolFor(c, f.pool)).filter(v => !matches(v, f.a));
   const canType = f.type && !forceMcq && show(f.a).length <= 22;
-  if (canType && Math.random() < 0.4) return { kind: "type", fact: f, c };
-  const opts = shuffle([show(f.a), ...shuffle(pool).slice(0, 3)]);
+  if (canType && Math.random() < T.type) return { kind: "type", fact: f, c };
+  const opts = shuffle([show(f.a), ...shuffle(pool).slice(0, T.opts - 1)]);
   if (opts.length < 2) return { kind: "type", fact: f, c };
   return { kind: "mcq", fact: f, opts, c };
 }
-function buildRound(c, n = 8) {
-  const qs = [];
-  const facts = shuffle(c.facts);
-  const orderQ = c.orders ? { kind: "order", order: c.orders[Math.floor(Math.random() * c.orders.length)], c } : null;
-  const need = orderQ ? n - 1 : n;
-  for (let i = 0; i < need && i < facts.length; i++) qs.push(makeQ(c, facts[i]));
+function buildRound(c, T) {
+  const gs = groups(c).map(facts => {
+    const st = groupStats(facts);
+    const score = st.seen === 0 ? 0 : 1 + st.right / st.seen + Math.min(st.seen, 6) * 0.08;
+    return { facts, score: score + Math.random() * 0.35 };
+  }).sort((a, b) => a.score - b.score);
+  const orderQ = c.orders && Math.random() < 0.75 ? { kind: "order", order: c.orders[Math.floor(Math.random() * c.orders.length)], c } : null;
+  const take = Math.max(1, (orderQ ? T.n - 1 : T.n));
+  const chosen = []; let basics = 0;
+  for (const g of gs) {
+    if (chosen.length >= take) break;
+    const isBasic = g.facts.every(f => f.basic);
+    if (isBasic && basics >= T.basic) continue;
+    if (isBasic) basics++;
+    chosen.push(g);
+  }
+  shuffle(chosen);
+  const qs = chosen.map(g => {
+    // within an item, prefer the direction you've seen least
+    const f = g.facts.slice().sort((a, b) => ((state.mastery[fid(a)] || [0])[0] - (state.mastery[fid(b)] || [0])[0]) || (Math.random() - 0.5))[0];
+    return makeQ(c, f, false, T);
+  });
   if (orderQ) qs.splice(Math.min(3, qs.length), 0, orderQ);
   return qs;
 }
 
 // ---------- round player (story) ----------
-function playRound(c) {
-  const queue = buildRound(c);
+function playRound(c, all = false) {
+  const t = tierFor(c), T = TIERS[t];
+  const queue = buildRound(c, T);
   const total = queue.length;
   const results = []; // first-try results
   const missed = [];
+  const xp0 = state.xp;
   let idx = 0; let retried = 0;
 
   function next() {
     if (idx >= queue.length) return finish();
     const q = queue[idx];
+    const dots = total <= 24
+      ? queue.slice(0, total).map((_, i) => `<i class="${i < results.length ? (results[i] ? "ok" : "bad") : i === idx ? "cur" : ""}"></i>`).join("")
+      : `<span class="combo">${Math.min(idx + 1, total)} / ${total} · ${results.filter(Boolean).length} right</span>`;
     renderQuestion(q, {
-      header: `<div class="dots">${queue.slice(0, total).map((_, i) => `<i class="${i < results.length ? (results[i] ? "ok" : "bad") : i === idx ? "cur" : ""}"></i>`).join("")}${retried ? `<span class="muted" style="font-size:.8rem;margin-left:6px">+${retried} retry</span>` : ""}</div>`,
+      header: `<div class="dots">${dots}<span class="tier t${t}" style="margin-left:8px">${T.name}</span>${retried ? `<span class="muted" style="font-size:.8rem;margin-left:6px">+${retried} retry</span>` : ""}</div>`,
       kicker: idx >= total ? "Pip came back around. Try again" : `${c.title} · Question ${idx + 1} of ${total}`,
+      time: T.time ? (q.kind === "order" ? T.time * 2 : T.time) : 0,
+      mult: T.mult,
       onAnswer(ok) {
+        if (q.fact) record(q.fact, ok);
         if (idx < total) results.push(ok);
-        if (!ok) {
-          if (idx < total) { missed.push(q); queue.push(q.kind === "mcq" ? { ...q, opts: shuffle(q.opts) } : q); retried++; }
-        }
+        if (!ok && idx < total) { missed.push(q); queue.push(q.kind === "mcq" ? { ...q, opts: shuffle(q.opts) } : q); retried++; }
       },
       onNext() { idx++; next(); },
       exit: "map"
@@ -296,23 +377,27 @@ function playRound(c) {
     const pct = right / total;
     const s = pct >= 0.95 ? 3 : pct >= 0.7 ? 2 : pct > 0 ? 1 : 0;
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
-    if (s === 3) addXP(25); else scheduleSave();
+    state.plays[c.id] = (state.plays[c.id] || 0) + 1;
+    if (s === 3) addXP(25 * T.mult); else scheduleSave();
+    const m = chapterMastery(c);
+    const nextT = TIERS[tierFor(c)];
     app.innerHTML = `
     <section class="result">
-      <span class="kicker">${esc(c.title)} complete</span>
+      <span class="kicker">${esc(c.title)} complete · ${T.name}</span>
       <div class="big-stars">${stars(s)}</div>
       <h1>${s === 3 ? "Perfect run." : s === 2 ? "Nice work." : "You showed up. That counts."}</h1>
-      <p class="score">${right} / ${total} on the first try</p>
+      <p class="score">${right} / ${total} on the first try · +${state.xp - xp0} XP</p>
       <p class="muted">${esc(c.outro)}</p>
-      ${missed.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missed.map(q => `<li>${q.kind === "order" ? esc(q.order.prompt) + " <b>" + esc(q.order.items.join(" > ")) + "</b>" : esc(q.fact.ask) + " <b>" + esc(show(q.fact.a)) + "</b>"}</li>`).join("")}</ul></div>` : ""}
+      <p class="muted">Mastered ${m.mastered} of ${m.total} items${m.unseen ? `, ${m.unseen} still unseen` : ""}. Next replay: <b class="tier t${tierFor(c)}">${nextT.name}</b></p>
+      ${missed.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missed.map(q => `<li>${q.kind === "order" ? esc(q.order.prompt) + " <b>" + esc(q.order.items.join(" > ")) + "</b>" : esc(q.fact.ask) + " <b>" + esc(show(q.fact.a)) + "</b>" + (q.fact.hook ? `<span class="li-hook">${esc(q.fact.hook)}</span>` : "")}</li>`).join("")}</ul></div>` : ""}
       <div class="row">
         <button class="btn primary" id="again">Play again</button>
         ${c.sprint ? `<button class="btn amber" data-go="sprint" data-arg="${c.sprint}">Chapter boss: fill the table</button>` : ""}
         <button class="btn" data-go="map">Back to map</button>
       </div>
     </section>`;
-    $("#again").addEventListener("click", () => playRound(c));
-    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c); };
+    $("#again").addEventListener("click", () => playRound(c, all));
+    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c, all); };
   }
   next();
 }
@@ -325,6 +410,7 @@ function renderQuestion(q, o) {
   <section class="q-wrap">
     <div class="q-top">${o.header || ""}<button class="btn ghost sm" data-go="${o.exit}">Quit</button></div>
     ${o.top || ""}
+    ${o.time ? `<div class="qtimer" aria-label="Time left"><div id="qtfill"></div><span id="qtnum">${o.time}s</span></div>` : ""}
     <div class="q-card" id="card">
       <span class="kicker">${esc(o.kicker)}</span>
       <h2 class="q-prompt">${esc(prompt)}</h2>
@@ -335,16 +421,18 @@ function renderQuestion(q, o) {
   </section>`;
   const body = $("#body"), fb = $("#fb"), actions = $("#actions"), card = $("#card");
 
-  function done(ok, correctText) {
+  function done(ok, correctText, timedOut) {
     if (answered) return; answered = true;
-    hit(ok);
+    clearInterval(window.__qTimer);
+    hit(ok, o.mult || 1);
     o.onAnswer(ok);
     card.classList.add(ok ? "pop" : "shake");
     if (o.fast) { setTimeout(() => o.onNext(), ok ? 350 : 1100); if (!ok) fb.innerHTML = `<div class="feedback bad"><p>Answer: <span class="ans">${esc(correctText)}</span></p></div>`; return; }
-    const hook = q.c && q.c.hook;
+    const hook = (q.fact && q.fact.hook) || (q.c && q.c.hook);
+    const allLine = q.fact && q.fact.all ? `<p class="allans">All correct answers: <b>${esc(q.fact.all.join(", "))}</b></p>` : "";
     fb.innerHTML = ok
-      ? `<div class="feedback good"><h3>${["Nailed it.", "Correct.", "Yes.", "That's the one.", "Pip approves."][Math.floor(Math.random() * 5)]}</h3></div>`
-      : `<div class="feedback bad"><h3>Not quite. You'll see this one again.</h3><p>Answer: <span class="ans">${esc(correctText)}</span></p>${hook ? `<p class="hookline">Hook: ${esc(hook)}</p>` : ""}</div>`;
+      ? `<div class="feedback good"><h3>${["Nailed it.", "Correct.", "Yes.", "That's the one.", "Pip approves."][Math.floor(Math.random() * 5)]}</h3>${allLine}</div>`
+      : `<div class="feedback bad"><h3>${timedOut ? "Time's up." : "Not quite."} You'll see this one again.</h3><p>Answer: <span class="ans">${esc(correctText)}</span></p>${allLine}${hook ? `<p class="hookline">Hook: ${esc(hook)}</p>` : ""}</div>`;
     actions.innerHTML = `<span></span><button class="btn primary" id="nextBtn">Next</button>`;
     $("#nextBtn").addEventListener("click", o.onNext);
     $("#nextBtn").focus();
@@ -360,7 +448,7 @@ function renderQuestion(q, o) {
     };
     body.querySelectorAll(".opt").forEach(b => b.addEventListener("click", () => pick(+b.dataset.i)));
     keyHandler = e => {
-      if (!answered && /^[1-4]$/.test(e.key) && +e.key <= q.opts.length) pick(+e.key - 1);
+      if (!answered && /^[1-6]$/.test(e.key) && +e.key <= q.opts.length) pick(+e.key - 1);
       else if (answered && e.key === "Enter" && !o.fast && document.activeElement.id !== "nextBtn") o.onNext();
     };
   } else if (q.kind === "type") {
@@ -381,7 +469,7 @@ function renderQuestion(q, o) {
     const picked = [];
     const draw = () => {
       body.innerHTML = `
-        <div class="slots">${items.map((_, k) => `<div class="slot ${picked[k] ? "filled" : ""}" data-k="${k}">${picked[k] ? esc(picked[k].t) : ""}</div>`).join("")}</div>
+        <div class="slots ${q.order.labels ? "labeled" : ""}">${items.map((_, k) => `<div class="slot ${picked[k] ? "filled" : ""}" data-k="${k}"${q.order.labels ? ` data-label="${esc(q.order.labels[k])}"` : ""}>${picked[k] ? esc(picked[k].t) : ""}</div>`).join("")}</div>
         <div class="chips">${pool.filter(p => !picked.includes(p)).map(p => `<button class="chip" data-i="${p.i}">${esc(p.t)}</button>`).join("") || '<span class="muted">All placed.</span>'}</div>`;
       body.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => { picked.push(pool.find(p => p.i === +b.dataset.i)); draw(); }));
       actions.innerHTML = `<button class="btn sm" id="undo" ${picked.length ? "" : "disabled"}>Undo</button><button class="btn primary" id="sub" ${picked.length === items.length ? "" : "disabled"}>Check order</button>`;
@@ -402,23 +490,64 @@ function renderQuestion(q, o) {
     draw();
     keyHandler = e => { if (answered && e.key === "Enter" && document.activeElement.id !== "nextBtn") o.onNext(); };
   }
+
+  // optional per-question timer (Expert / Master replays). Running out counts as wrong.
+  clearInterval(window.__qTimer);
+  if (o.time) {
+    const t0 = Date.now(), ms = o.time * 1000;
+    window.__qTimer = setInterval(() => {
+      const fill = $("#qtfill"), num = $("#qtnum");
+      if (!fill || answered) { clearInterval(window.__qTimer); return; }
+      const left = Math.max(0, ms - (Date.now() - t0));
+      fill.style.width = (left / ms * 100) + "%";
+      fill.classList.toggle("low", left < 5000);
+      num.textContent = Math.ceil(left / 1000) + "s";
+      if (left <= 0) {
+        clearInterval(window.__qTimer);
+        body.querySelectorAll("button, input").forEach(el => el.disabled = true);
+        if (q.kind === "mcq") body.querySelectorAll(".opt").forEach((b, j) => { if (matches(q.opts[j], q.fact.a)) b.classList.add("right"); });
+        if (q.kind === "order") { const ch = body.querySelector(".chips"); if (ch) ch.remove(); actions.innerHTML = ""; }
+        done(false, q.kind === "order" ? q.order.items.join(" > ") : show(q.fact.a), true);
+      }
+    }, 200);
+  }
 }
 
 // ---------- lightning round ----------
+let ltPick = []; // chapter ids; empty = everything
+const TOPIC = { ipv6: "IPv6", conn: "Connectors", ieee: "IEEE standards", cloud: "Cloud models", cmds: "Commands", ipv4: "IPv4 special addresses" };
+const topicName = c => TOPIC[c.id] || (c.sprint && SPRINT[c.sprint] ? SPRINT[c.sprint].title.replace(/ \(.*\)$/, "") : c.place);
 function lightning() {
   const allQ = () => {
-    const c = CHAPTERS[Math.floor(Math.random() * CHAPTERS.length)];
-    const f = c.facts[Math.floor(Math.random() * c.facts.length)];
+    const src = ltPick.length ? CHAPTERS.filter(c => ltPick.includes(c.id)) : CHAPTERS;
+    // weight chapters by how many questions they have
+    const facts = src.flatMap(c => c.facts.map(f => [c, f]));
+    const [c, f] = facts[Math.floor(Math.random() * facts.length)];
     const q = makeQ(c, f, true);
     return q.kind === "mcq" ? q : allQ();
   };
+  const pickHTML = () => `
+    <button data-pick="" aria-pressed="${!ltPick.length}">Everything</button>
+    ${CHAPTERS.map(c => `<button data-pick="${c.id}" aria-pressed="${ltPick.includes(c.id)}" ${!ltPick.includes(c.id) && ltPick.length >= 3 ? "disabled" : ""} title="${esc(c.title)}">${esc(topicName(c))}</button>`).join("")}`;
   app.innerHTML = `
   <section class="result">
     <span class="kicker">Lightning Round</span>
     <h1>60 seconds. Go fast.</h1>
-    <p class="muted">Random questions from every chapter and side quest. Press 1-4 to answer. Wrong answers flash the right one, then you keep going.</p>
+    <p class="muted">Pick up to 3 chapters, or Everything. Press 1-4 to answer. Wrong answers flash the right one, then you keep going.</p>
+    <div class="lt-pick" id="ltPick" role="group" aria-label="Lightning Round topics">${pickHTML()}</div>
+    <p class="muted" id="ltSel" style="font-size:.9rem"></p>
     <div class="row"><button class="btn primary" id="go">Start</button><button class="btn" data-go="home">Back</button></div>
   </section>`;
+  const syncSel = () => { $("#ltSel").textContent = ltPick.length ? `Quizzing: ${ltPick.map(id => topicName(CHAPTERS.find(c => c.id === id))).join(", ")} (${ltPick.length}/3)` : "Quizzing: everything on the brain dump"; };
+  syncSel();
+  $("#ltPick").addEventListener("click", e => {
+    const b = e.target.closest("button[data-pick]"); if (!b || b.disabled) return;
+    const id = b.dataset.pick;
+    if (!id) ltPick = [];
+    else if (ltPick.includes(id)) ltPick = ltPick.filter(x => x !== id);
+    else if (ltPick.length < 3) ltPick.push(id);
+    $("#ltPick").innerHTML = pickHTML(); syncSel();
+  });
   const start = () => {
     const end = Date.now() + 60000;
     let right = 0, asked = 0, combo = 0, bestCombo = 0;
@@ -439,7 +568,7 @@ function lightning() {
         top: `<div class="lt-timer"><div id="ltbar" style="width:${(end - Date.now()) / 600}%"></div></div>`,
         kicker: q.c.title,
         fast: true, exit: "home",
-        onAnswer(ok) { asked++; if (ok) { right++; combo++; bestCombo = Math.max(bestCombo, combo); } else { combo = 0; missed.push(q); } },
+        onAnswer(ok) { record(q.fact, ok); asked++; if (ok) { right++; combo++; bestCombo = Math.max(bestCombo, combo); } else { combo = 0; missed.push(q); } },
         onNext: next
       });
     }
@@ -492,12 +621,12 @@ function sprint(arg) {
       const cols = s.cols.length;
       const tmpl = `grid-template-columns:${s.cols.map((_, i) => i === 0 ? "minmax(70px,0.8fr)" : "minmax(0,1fr)").join(" ")}`;
       return `<div class="block" data-k="${k}"><h3>${esc(s.title)}<span class="bscore"></span></h3>
-        <div class="grid" style="${tmpl}">
+        <div class="grid-scroll"><div class="grid ${cols >= 5 ? "wide" : ""}" style="${tmpl}">
           ${s.cols.map(h => `<div class="hd">${esc(h)}</div>`).join("")}
           ${s.rows.map((r, ri) => r.map((cell, ci) => typeof cell === "object" && "given" in cell
             ? `<div class="cell given">${esc(cell.given)}</div>`
             : `<div class="cell" data-r="${ri}" data-c="${ci}"><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(s.title)} ${esc(r[0].given || "")} ${esc(s.cols[ci])}" /></div>`).join("")).join("")}
-        </div></div>`;
+        </div></div></div>`;
     }).join("")}
   </div>
   <div class="row" style="justify-content:center;margin-top:10px"><button class="btn primary" id="check2">Check my answers</button></div>
@@ -534,6 +663,7 @@ function sprint(arg) {
         el.classList.remove("ok", "bad"); el.classList.add(good ? "ok" : "bad");
         const old = el.querySelector(".fix"); if (old) old.remove();
         if (!good) { el.insertAdjacentHTML("beforeend", `<span class="fix">${esc(typeof cell === "object" ? cell.show : show(cell))}</span>`); missed.push(k); }
+        else if (typeof cell === "object" && cell.kw) el.insertAdjacentHTML("beforeend", `<span class="fix all">All: ${esc(cell.show)}</span>`);
       });
       blk.querySelector(".bscore").textContent = `${bo}/${bt}`;
       tot += bt; ok += bo;
