@@ -381,3 +381,9 @@ main:focus, main:focus-visible { outline: none; }
   .dc-day { grid-template-columns: 36px 1fr; }
   .dc-day .dc-s { grid-column: 2; }
 }
+
+/* Daily modules: sorting game */
+.dc-sortcard { margin: 6px auto 18px; max-width: 560px; text-align: center; padding: 26px 20px; border-radius: 14px; background: var(--bg2); border: 2px solid var(--blue); font-family: var(--display); font-size: 1.45rem; font-weight: 700; }
+.dc-buckets { display: grid; gap: 10px; }
+.dc-buckets .opt { min-height: 54px; }
+.dc-unlock + .dc-how, .dc-wrap .dc-unlock { margin-top: 14px; }

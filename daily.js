@@ -1,4 +1,4 @@
-// Packet Quest: Daily Cases. One case per study day, each unlocks the next.
+// Packet Quest: Daily Modules engine. Each study day is a module of activities; finishing one unlocks the next.
 // Days 1-3 come from the Story Mode case files in the Network+ Exam Prep project.
 
 // ---------- Day 2 quiz chapter: binary ----------
@@ -56,130 +56,214 @@ const DAY_LIST = [
   ["Final boss: full brain dump + mixed review", "GAME"]
 ];
 
-const LN = { 7: "Application", 6: "Presentation", 5: "Session", 4: "Transport", 3: "Network", 2: "Data Link", 1: "Physical" };
 const sub = n => { const blk = 2 ** (32 - n); return { mask: 256 - blk, blk, hosts: blk - 2, ones: n - 24 }; };
-
-const CASES = {
-  1: {
-    title: "The Case of the Vanishing Webpage", file: "CASE FILE 001", quiz: "osi",
-    brief: "It's 7:42pm. A student types a website into their browser and gets nothing. You're the detective on duty. Follow the request down all 7 floors of the OSI building and find where it disappeared.",
-    start: { kind: "order", title: "Write the floor directory", text: "Before you go in, put the 7 OSI layers in order from the top floor (Layer 7) to the ground floor (Layer 1). Mnemonic: All People Seem To Need Data Processing.",
-      items: [7, 6, 5, 4, 3, 2, 1].map(n => LN[n]), labels: [7, 6, 5, 4, 3, 2, 1].map(n => "L" + n), hint: "Top to bottom: All People Seem To Need Data Processing." },
-    clues: [
-      { l: 7, u: "Data", ev: "Browser history shows <code>GET https://campusportal.edu</code> at 7:42pm. The browser <b>made the HTTP request</b>.", q: "Which layer creates requests like HTTP?", o: [7, 4, 2], f: "HTTP, DNS and SMTP live at <b>Application</b>. The request was made. Floor cleared." },
-      { l: 6, u: "Data", ev: "The padlock icon proves the request was <b>encrypted with TLS</b> before it left.", q: "Which layer handles encryption and formatting?", o: [3, 6, 1], f: "Encryption and formatting happen at <b>Presentation</b>. Floor cleared." },
-      { l: 5, u: "Data", ev: "Logs show a <b>conversation with the server was opened</b> and is waiting for a reply.", q: "Which layer starts and stops conversations?", o: [2, 7, 5], f: "Opening and closing conversations is <b>Session</b>. Floor cleared." },
-      { l: 4, u: "Segment", ev: "TCP stamped <b>destination port 443</b> on the data. It's now called a segment.", q: "Ports, TCP and UDP belong to which layer?", o: [4, 3, 6], f: "Ports and TCP/UDP mean <b>Transport</b>. Its PDU is the <b>segment</b>. Floor cleared." },
-      { l: 3, u: "Packet", ev: "Source IP <code>192.168.1.10</code> and the server's <b>IP address</b> were added. It's now a packet.", q: "IP addresses and routers live on which layer?", o: [2, 3, 4], f: "IP addresses and routers are <b>Network</b>. PDU: <b>packet</b>. Floor cleared." },
-      { l: 2, u: "Frame", ev: "The laptop's <b>MAC address</b> <code>AA:BB:CC:11:22:33</code> was added. The frame is ready for the switch.", q: "MAC addresses and switches work at which layer?", o: [1, 3, 2], f: "MACs and switches are <b>Data Link</b>. Switch = 2, router = 3. Floor cleared." },
-      { l: 1, u: "Bits", ev: "Under the desk: the Ethernet <b>cable is unplugged</b>. Link light OFF. No bits are leaving.", q: "Cables, signals and link lights are which layer?", o: [1, 2, 4], f: "Cables and signals are <b>Physical</b>. You found the culprit." }
-    ].map(c => ({ kind: "tower", ...c })),
-    closed: "<b>Layer 1 (Physical) did it.</b> The cable under the desk was unplugged, so no bits ever left the laptop. Plugging it back in brings the webpage back. Exam tip: troubleshoot bottom up. Check the cable and link light first.",
-    recap: ["Layer 7 Application is the top, Layer 1 Physical is the bottom.", "Going down, the PDU changes: Data, Segment, Packet, Frame, Bits.", "Switch = Layer 2 (MAC). Router = Layer 3 (IP). Ports and TCP/UDP = Layer 4."]
-  },
-  2: {
-    title: "The Case of the Locked Server Room", file: "CASE FILE 002", quiz: "bin",
-    brief: "The unplugged cable from Case 001 was a distraction. Someone changed the server room keypad overnight. It only takes decimal numbers, but every note left behind is written in binary. Crack the notes to get through the door.",
-    start: { kind: "order", title: "Build the keypad", text: "Each of the 8 bits in a byte has a place value. Tap them in order from left to right, starting with the biggest. Trick: start at 1 on the right and keep doubling.",
-      items: ["128", "64", "32", "16", "8", "4", "2", "1"], hint: "The biggest value in a byte is 128. Each one after it is half." },
-    clues: [
-      { kind: "decode", b: "00000001", a: 1, ev: "A sticky note on the keypad. Only <b>the last bit</b> is lit.", f: "Only the 1s place is on, so it's <b>1</b>. Every byte is built this way." },
-      { kind: "decode", b: "00001010", a: 10, ev: "Scratched into the desk: <b>two bits</b> lit near the right end.", f: "8 + 2 = <b>10</b>. Just add the place values of the lit bits." },
-      { kind: "decode", b: "11000000", a: 192, ev: "Written on a coffee cup: the <b>two biggest</b> bits are on.", f: "128 + 64 = <b>192</b>. You'll see 192 everywhere in private IP addresses." },
-      { kind: "decode", b: "10101000", a: 168, ev: "A torn receipt in the trash. Every <b>other</b> bit is lit on the left side.", f: "128 + 32 + 8 = <b>168</b>. Remember 192 and 168? Hold on to them." },
-      { kind: "decode", b: "11111111", a: 255, ev: "Every light on the keypad panel is <b>on</b>.", f: "All 8 bits on = <b>255</b>, the biggest number a byte can hold. That's why IP octets stop at 255." },
-      { kind: "encode", target: 100, ev: "The keypad flashes: <b>ENTER 100 IN BINARY</b>. Tap bits on and off until the total hits 100.", f: "64 + 32 + 4 = 100, which is <b>01100100</b>. Trick: take the biggest value that fits, then keep going right." },
-      { kind: "type", ev: "The final lock shows an <b>IP address in binary</b>: <code>11000000.10101000.00000001.00001010</code>. You've already cracked every one of these octets.", q: "Type the door code in dotted decimal.", a: "192.168.1.10", hint: "Each octet is one byte you already decoded: 192, 168, 1, 10.", f: "It's <b>192.168.1.10</b>, the same laptop from Case 001. Each octet is just one byte." }
-    ],
-    closed: "<b>Door code: 192.168.1.10.</b> The keypad clicks and the server room opens.",
-    recap: ["128 64 32 16 8 4 2 1 are the place values in a byte.", "Binary to decimal: add the lit bits. Decimal to binary: take the biggest value that fits, then move right.", "255 = all bits on, the highest value an IP octet can hold. Tomorrow: /24 means 24 ones."]
-  },
-  3: {
-    title: "The Case of the Phantom Device", file: "CASE FILE 003", quiz: "subnet",
-    brief: "You got into the server room. Now the logs show a device nobody recognizes, hiding somewhere on the network. To trace it, work out which subnet each suspect lives in. This time you type every answer, and each step shows you why it's right, so you can explain the method back.",
-    start: { kind: "masklab", title: "The Mask lab", text: "Drag the slider through every prefix from /24 to /30. Watch the 1s fill in from the left. Each new 1 cuts the block size in half." },
-    clues: [
-      { kind: "subnet", ip: "192.168.1.10", n: 26, h: 10, lv: "GUIDED", story: "Suspect 1 is the laptop from Case 001. Hints are on for every step." },
-      { kind: "subnet", ip: "192.168.1.130", n: 26, h: 130, lv: "GUIDED", story: "Suspect 2 is a printer on the same /26. Same mask, but a different block." },
-      { kind: "subnet", ip: "10.0.0.77", n: 27, h: 77, lv: "HINT ON TAP", story: "Suspect 3 is a security camera. The prefix is now /27. Tap Hint if you're stuck. A wrong answer shows it for you." },
-      { kind: "subnet", ip: "172.16.5.200", n: 28, h: 200, lv: "HINT ON TAP", story: "Suspect 4 is a smart TV in the lobby. The blocks get smaller at /28." },
-      { kind: "subnet", ip: "192.168.50.45", n: 29, h: 45, lv: "BOSS", story: "The phantom device. No hint button. Miss a step and you get the method, miss it again and you get the step." },
-      { kind: "order", title: "Explain the method back", text: "Prove it clicked. Put the 4 subnetting steps in order.", items: ["Find the mask octet from the slash", "Block size = 256 minus the mask", "Count up by the block size to find the network", "Broadcast = next network minus 1"], hint: "Mask first, then block size, then count up, then broadcast." }
-    ],
-    closed: "<b>Phantom found at 192.168.50.40/29.</b> Network .40, broadcast .47, 6 usable hosts.",
-    recap: ["Mask octet from the slash: /26 = 2 ones = 192.", "Block size = 256 minus the mask.", "Count up by the block size to find the network. Broadcast = next network minus 1. Hosts = block minus 2."]
-  }
-};
+const DUMP = { 1: "osi", 2: "subnet", 3: "subnet", 4: "subnet", 5: "ports", 6: "all", 7: "tshoot", 8: "copper", 9: "copper", 10: "fiber", 11: "all", 12: "ad" };
+const ACT_LBL = { case: "Case file", sort: "Sorting game", quiz: "3-round quiz" };
 
 // ---------- unlock rules ----------
-const dayDone = n => !!state.daily[n];
+const actKey = (n, id) => n + "." + id;
+const actIsDone = (n, id) => !!state.daily[actKey(n, id)];
+const dayActs = n => (DAYS[n] ? DAYS[n].acts : []);
+const dayDone = n => !!state.daily[n] || (!!DAYS[n] && DAYS[n].acts.every(a => actIsDone(n, a.id)));
 const dayUnlocked = n => n <= 3 || dayDone(n - 1);
+const daysClosed = () => DAY_LIST.filter((_, i) => dayDone(i + 1)).length;
 const nextDay = () => { for (let n = 1; n <= DAY_LIST.length; n++) if (!dayDone(n) && dayUnlocked(n)) return n; return DAY_LIST.length; };
 const dayChapters = n => CHAPTERS.filter(c => c.region !== "daily" && new RegExp(`\\bDay ${n}\\b|\\+ ${n}\\b`).test(c.day));
+const dayTitle = n => (DAYS[n] ? DAYS[n].title : DAY_LIST[n - 1][0]);
+const actTitle = (n, a) => a.type === "quiz" ? `${(CHAPTERS.find(c => c.id === a.chapter) || {}).title || a.chapter}` : a.title;
 const LOCK = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const CHECK = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
+// next activity in the day that still needs doing (after `id` first, then wrap)
+function nextAct(n, id) {
+  const acts = dayActs(n), i = acts.findIndex(a => a.id === id);
+  const order = acts.slice(i + 1).concat(acts.slice(0, Math.max(i, 0)));
+  return order.find(a => !actIsDone(n, a.id)) || null;
+}
+// mark an activity finished; returns the unlock banner when the whole day just completed
+function actDone(n, id) {
+  const wasDay = dayDone(n);
+  if (id && !actIsDone(n, id)) { state.daily[actKey(n, id)] = 1; addXP(20); }
+  if (!id) state.daily[n] = 1;
+  let html = "";
+  if (!wasDay && dayDone(n)) {
+    state.daily[n] = 1; addXP(50);
+    html = `<div class="dc-unlock"><span class="kicker">Day ${n} · Module complete · +50 XP</span><p>${n < DAY_LIST.length ? (n + 1 <= 3 ? `<b>Up next, Day ${n + 1}:</b> ${esc(dayTitle(n + 1))}.` : `<b>Day ${n + 1} is unlocked:</b> ${esc(dayTitle(n + 1))}.`) : "That was the last day. You're ready for the exam."}</p>${n < DAY_LIST.length ? `<button class="btn amber" data-go="dday" data-arg="${n + 1}">Go to Day ${n + 1}</button>` : ""}</div>`;
+  }
+  scheduleSave();
+  return html;
+}
+// buttons at the end of every activity
+function actEndRow(n, id, repeatLabel) {
+  const nx = nextAct(n, id), d = DUMP[n] || "all";
+  return `<h2 class="dc-h2" style="margin-top:22px">Want to repeat it or go to Brain Dump mode?</h2>
+  <div class="row">
+    ${nx ? `<button class="btn primary" data-go="dact" data-arg="${actKey(n, nx.id)}">Next: ${esc(actTitle(n, nx))}</button>` : ""}
+    <button class="btn${nx ? "" : " primary"}" id="rep">${repeatLabel}</button>
+    <button class="btn amber" data-go="sprint" data-arg="${d}">Brain Dump mode${d !== "all" && SPRINT[d] ? ": " + esc(SPRINT[d].title) : ""}</button>
+    <button class="btn ghost" data-go="dday" data-arg="${n}">Back to Day ${n}</button>
+  </div>`;
+}
+
 // ---------- hub ----------
 function daily() {
-  const done = DAY_LIST.filter((_, i) => dayDone(i + 1)).length;
-  const nx = nextDay();
+  const done = daysClosed(), nx = nextDay();
   app.innerHTML = `
   <button class="btn ghost sm" data-go="home" style="margin-top:18px">Back home</button>
-  <div class="section-h"><h2>Daily Cases</h2><span class="muted">${done}/${DAY_LIST.length} cases closed</span></div>
-  <p class="muted dc-lead">One case per study day. Close a case and finish its 3-round quiz to unlock the next day. Days 1 to 3 are open now.</p>
+  <div class="section-h"><h2>Daily Modules</h2><span class="muted">${done}/${DAY_LIST.length} days complete</span></div>
+  <p class="muted dc-lead">Each study day is a module with a few short activities: a case file, sorting games and a 3-round quiz. Finish every activity in a day to unlock the next one. Days 1 to 3 are open now.</p>
   <div class="mbar dc-prog" aria-hidden="true"><div style="width:${done / DAY_LIST.length * 100}%"></div></div>
   <div class="dc-path">
     ${DAY_LIST.map(([t, mode], i) => {
-      const n = i + 1, ok = dayDone(n), open = dayUnlocked(n), built = !!CASES[n];
+      const n = i + 1, ok = dayDone(n), open = dayUnlocked(n), D = DAYS[n];
+      const acts = dayActs(n), fin = acts.filter(a => actIsDone(n, a.id)).length;
       const cls = ok ? "done" : open ? "open" : "locked";
-      const status = ok ? `${CHECK} Closed` : open ? (built ? "Open" : "Practice") : `${LOCK} Locked`;
-      return `<button class="dc-day ${cls}${n === nx ? " next" : ""}" ${open ? `data-go="dcase" data-arg="${n}"` : `disabled aria-disabled="true"`} aria-label="Day ${n}: ${esc(t)}. ${ok ? "Closed" : open ? "Open" : "Locked"}">
+      const status = ok ? `${CHECK} Complete` : open ? (D ? `${fin}/${acts.length} activities` : "Practice") : `${LOCK} Locked`;
+      return `<button class="dc-day ${cls}${n === nx ? " next" : ""}" ${open ? `data-go="dday" data-arg="${n}"` : `disabled aria-disabled="true"`} aria-label="Day ${n}: ${esc(dayTitle(n))}. ${ok ? "Complete" : open ? "Open" : "Locked"}">
         <span class="dc-n">${n}</span>
-        <span class="dc-t"><b>${esc(CASES[n] ? CASES[n].title : t)}</b><span class="sub">${CASES[n] ? esc(t) : "Case file coming. Practice quizzes for now"} · ${mode}</span></span>
+        <span class="dc-t"><b>${esc(dayTitle(n))}</b><span class="sub">${D ? acts.map(a => ACT_LBL[a.type]).filter((v, j, arr) => arr.indexOf(v) === j).join(", ") + ` · ${acts.length} activities` : "Module coming. Practice quizzes for now"} · ${mode}</span></span>
         <span class="dc-s">${status}</span>
       </button>`;
     }).join("")}
   </div>`;
 }
 
-// ---------- case player ----------
-function dcase(arg) {
+// ---------- one day's module page ----------
+function dday(arg) {
   const n = +arg;
-  if (!dayUnlocked(n)) return daily();
-  const C = CASES[n];
-  if (!C) return dayPractice(n);
-  let stage = -1, ci = 0, firstRight = 0, clueTotal = 0;
-  const steps = ["Start", "Case", "Quiz"];
+  if (!n || !dayUnlocked(n)) return daily();
+  const D = DAYS[n];
+  if (!D) return dayPractice(n);
+  const acts = D.acts, fin = acts.filter(a => actIsDone(n, a.id)).length;
+  const nx = nextAct(n, null), d = DUMP[n] || "all";
+  app.innerHTML = `
+  <section class="dc-wrap">
+    <button class="btn ghost sm" data-go="daily" style="margin-top:18px">All days</button>
+    <span class="kicker" style="display:block;margin-top:14px">Day ${n} · ${DAY_LIST[n - 1][1]}</span>
+    <h1 class="dc-h1">${esc(D.title)}</h1>
+    <p class="muted">${fin}/${acts.length} activities done. ${dayDone(n) ? (n < DAY_LIST.length ? `Day ${n + 1} is open. Replay anything here for extra practice.` : "Every day is complete.") : `Finish all ${acts.length} to unlock Day ${n + 1}. Do them in any order.`}</p>
+    <div class="mbar dc-prog" aria-hidden="true"><div style="width:${fin / acts.length * 100}%"></div></div>
+    <div class="dc-path">
+      ${acts.map((a, i) => {
+        const ok = actIsDone(n, a.id);
+        const sub2 = a.type === "case" ? `${a.file} · ${a.clues.length} clues` : a.type === "sort" ? `${a.buckets.length} buckets · ${a.items.length} items` : "Missed questions repeat until right";
+        return `<button class="dc-day ${ok ? "done" : "open"}${nx && nx.id === a.id ? " next" : ""}" data-go="dact" data-arg="${actKey(n, a.id)}">
+          <span class="dc-n">${i + 1}</span>
+          <span class="dc-t"><b>${esc(actTitle(n, a))}</b><span class="sub">${ACT_LBL[a.type]} · ${esc(sub2)}</span></span>
+          <span class="dc-s">${ok ? `${CHECK} Done` : "Open"}</span>
+        </button>`;
+      }).join("")}
+    </div>
+    <div class="row" style="margin-top:18px">
+      ${nx ? `<button class="btn primary" data-go="dact" data-arg="${actKey(n, nx.id)}">Start: ${esc(actTitle(n, nx))}</button>` : ""}
+      <button class="btn amber" data-go="sprint" data-arg="${d}">Brain Dump mode</button>
+    </div>
+  </section>`;
+  const b = app.querySelector(".row .btn.primary"); if (b) b.focus({ preventScroll: true });
+}
+
+// route an activity: arg is "day.id"
+function dact(arg) {
+  const [ns, id] = String(arg).split(".");
+  const n = +ns;
+  if (!dayUnlocked(n) || !DAYS[n]) return daily();
+  const a = DAYS[n].acts.find(x => x.id === id);
+  if (!a) return dday(n);
+  if (a.type === "case") return caseRun(n, a);
+  if (a.type === "sort") return sortRun(n, a);
+  const ch = CHAPTERS.find(c => c.id === a.chapter);
+  return playRound(ch, { day: n, act: a.id });
+}
+// old links: dcase(n) opens the day module
+function dcase(arg) { return String(arg).includes(".") ? dact(arg) : dday(arg); }
+
+// ---------- sorting game ----------
+function sortRun(n, a) {
+  const queue = shuffle(a.items.map(([t, b, w]) => ({ t, b, w })));
+  const total = queue.length, missed = [];
+  let idx = 0, first = 0;
+  const shell = inner => `<section class="dc-wrap"><div class="q-top"><span class="kicker">Day ${n} · Sorting game</span><button class="btn ghost sm" data-go="dday" data-arg="${n}">Quit</button></div><div class="dc-file"><span class="dc-tab">SORT</span>${inner}</div></section>`;
+  function draw() {
+    if (idx >= queue.length) return end();
+    const it = queue[idx], firstPass = idx < total, left = queue.length - idx;
+    let answered = false;
+    app.innerHTML = shell(`
+      <div class="dc-cluehead"><span class="kicker">${esc(a.title)} · ${firstPass ? `Item ${idx + 1} of ${total}` : "Back again. Get it right to finish"}</span><span class="muted" style="font-size:.85rem">${left} left</span></div>
+      ${idx === 0 ? `<p class="muted">${esc(a.intro)}</p>` : ""}
+      <div class="mbar" aria-hidden="true" style="margin:8px 0 14px"><div style="width:${Math.min(idx, total) / total * 100}%"></div></div>
+      <div class="dc-sortcard" id="card">${esc(it.t)}</div>
+      <div class="dc-buckets" id="bk" style="grid-template-columns:repeat(${Math.min(a.buckets.length, a.buckets.length > 5 ? 4 : a.buckets.length)},1fr)">${a.buckets.map((b, k) => `<button class="opt" data-k="${k}"><span class="k">${k + 1}</span><span>${esc(b)}</span></button>`).join("")}</div>
+      <div id="fb"></div><div class="row" id="nx"></div>`);
+    const btns = app.querySelectorAll("#bk .opt");
+    const pick = b => {
+      if (answered) return;
+      answered = true;
+      const k = +b.dataset.k, ok = k === it.b, why = it.w || a.why;
+      btns.forEach(x => x.disabled = true);
+      btns[it.b].classList.add("right");
+      if (ok) { beep(true); addXP(3); if (firstPass) first++; }
+      else {
+        b.classList.add("wrong"); beep(false);
+        if (firstPass) missed.push(it);
+        queue.push(it);
+        $("#card").classList.add("shake"); setTimeout(() => $("#card") && $("#card").classList.remove("shake"), 400);
+      }
+      $("#fb").innerHTML = `<div class="feedback ${ok ? "good" : "bad"}"><h3>${ok ? "Right." : `Not quite. It goes in ${esc(a.buckets[it.b])}.`}</h3><p>${esc(why)}</p>${ok ? "" : `<p class="hookline">It'll come back around until you get it.</p>`}</div>`;
+      $("#nx").innerHTML = `<button class="btn primary" id="nb">Next</button>`;
+      $("#nb").onclick = () => { idx++; draw(); };
+      $("#nb").focus();
+    };
+    btns.forEach(b => b.onclick = () => pick(b));
+    keyHandler = e => {
+      if (!answered && /^[1-9]$/.test(e.key) && btns[+e.key - 1]) pick(btns[+e.key - 1]);
+      else if (answered && e.key === "Enter" && document.activeElement.id !== "nb") { idx++; draw(); }
+    };
+  }
+  function end() {
+    keyHandler = null;
+    const banner = actDone(n, a.id);
+    app.innerHTML = shell(`<div class="dc-stamp">SORTED</div>
+      <h1 class="dc-h1">Sorting done.</h1>
+      <p>Every item landed in the right bucket. ${first}/${total} on the first try.</p>
+      ${banner}
+      ${missed.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missed.map(m => `<li>${esc(m.t)} <b>${esc(a.buckets[m.b])}</b></li>`).join("")}</ul></div>` : ""}
+      <div class="dc-how" style="grid-template-columns:1fr"><div><b>REMEMBER</b>${esc(a.why)}</div></div>
+      ${actEndRow(n, a.id, "Repeat the sort")}`);
+    $("#rep").onclick = () => sortRun(n, a);
+    (app.querySelector(".row .btn.primary") || $("#rep")).focus();
+  }
+  draw();
+}
+
+// ---------- case player ----------
+function caseRun(n, C) {
+  let ci = 0, firstRight = 0, clueTotal = 0;
+  const steps = ["Start", "Case", "Closed"];
   const bar = s => `<div class="dc-steps">${steps.map((t, i) => `<span class="${i < s ? "d" : i === s ? "n" : ""}">${t}</span>`).join("")}</div>`;
-  const shell = (s, inner) => `<section class="dc-wrap"><div class="q-top">${bar(s)}<button class="btn ghost sm" data-go="daily">Quit</button></div><div class="dc-file"><span class="dc-tab">${C.file}</span>${inner}</div></section>`;
+  const shell = (s, inner) => `<section class="dc-wrap"><div class="q-top">${bar(s)}<button class="btn ghost sm" data-go="dday" data-arg="${n}">Quit</button></div><div class="dc-file"><span class="dc-tab">${C.file}</span>${inner}</div></section>`;
+  const startClues = () => { ci = 0; clue(); };
 
   function brief() {
     app.innerHTML = shell(-1, `
-      <span class="kicker">Day ${n} · ${esc(DAY_LIST[n - 1][0])}</span>
+      <span class="kicker">Day ${n} · ${esc(dayTitle(n))}</span>
       <h1 class="dc-h1">${esc(C.title)}</h1>
       <p>${C.brief}</p>
-      <div class="dc-how"><div><b>START · 2 min</b>${esc(C.start.title)}. On a low-energy day, this alone counts.</div><div><b>CASE</b>${C.clues.length} clues. Wrong answers stay until you get them.</div><div><b>QUIZ</b>3 rounds. Missed questions repeat until right. Finishing unlocks Day ${n + 1}.</div></div>
+      <div class="dc-how">${C.start ? `<div><b>START · 2 min</b>${esc(C.start.title)}. On a low-energy day, this alone is a win.</div>` : ""}<div><b>CASE</b>${C.clues.length} clues. Wrong answers stay until you get them.</div><div><b>CLOSE IT</b>Closing the case checks it off for Day ${n}. Then pick the next activity.</div></div>
       <div class="row">
-        <button class="btn primary" id="goStart">Start the 2-minute start</button>
-        <button class="btn" id="goCase">Skip to the case</button>
-        ${dayDone(n) ? `<button class="btn ghost" id="goQuiz">Jump to the quiz</button>` : ""}
+        ${C.start ? `<button class="btn primary" id="goStart">Start the 2-minute start</button><button class="btn" id="goCase">Skip to the case</button>` : `<button class="btn primary" id="goCase">Open the case file</button>`}
       </div>`);
-    $("#goStart").onclick = startCh; $("#goCase").onclick = () => { ci = 0; clue(); };
-    if ($("#goQuiz")) $("#goQuiz").onclick = quiz;
-    $("#goStart").focus();
+    if ($("#goStart")) $("#goStart").onclick = startCh;
+    $("#goCase").onclick = startClues;
+    ($("#goStart") || $("#goCase")).focus();
   }
 
   function startCh() {
     const s = C.start;
-    const after = () => {
-      $("#stDone").hidden = false;
-      $("#toCase").onclick = () => { ci = 0; clue(); };
-      $("#toCase").focus();
-    };
-    const doneHTML = `<div class="row" id="stDone" hidden><button class="btn primary" id="toCase">Open the case file</button><button class="btn ghost" data-go="daily">Minimum day: stop here</button></div>`;
+    const after = () => { $("#stDone").hidden = false; $("#toCase").onclick = startClues; $("#toCase").focus(); };
+    const doneHTML = `<div class="row" id="stDone" hidden><button class="btn primary" id="toCase">Open the case file</button><button class="btn ghost" data-go="dday" data-arg="${n}">Minimum day: stop here</button></div>`;
     if (s.kind === "order") {
       app.innerHTML = shell(0, `<span class="kicker">Start · 2 minutes</span><h2 class="dc-h2">${esc(s.title)}</h2><p class="muted">${esc(s.text)}</p><div id="ord"></div><div id="fb"></div>${doneHTML}`);
-      orderWidget($("#ord"), s, () => { $("#fb").innerHTML = `<div class="feedback good"><h3>Done. Today counts.</h3><p>${esc(s.items.join("  ·  "))}</p></div>`; after(); });
+      orderWidget($("#ord"), s, () => { $("#fb").innerHTML = `<div class="feedback good"><h3>Done. That's a win for today.</h3><p>${esc(s.items.join("  ·  "))}</p></div>`; after(); });
     } else if (s.kind === "masklab") {
       const seen = new Set();
       app.innerHTML = shell(0, `<span class="kicker">Start · 2 minutes</span><h2 class="dc-h2">${esc(s.title)}</h2><p class="muted">${esc(s.text)}</p>
@@ -193,19 +277,20 @@ function dcase(arg) {
         for (let i = 0; i < 8; i++) { const on = i < c.ones; $("#b" + i).className = "bt" + (on ? " on" : ""); $("#b" + i).textContent = on ? "1" : "0"; }
         $("#om").textContent = c.mask; $("#ob").textContent = c.blk; $("#oh").textContent = c.hosts; $("#v" + k).className = "y";
         if (seen.size < 7) $("#lh").textContent = `Visited ${seen.size} of 7. Keep sliding.`;
-        else if ($("#stDone").hidden) { $("#lh").innerHTML = "<b>Lab complete. Today counts.</b> Notice: /26 gives mask 192 and block 64. You learned 192 yesterday."; after(); }
+        else if ($("#stDone").hidden) { $("#lh").innerHTML = "<b>Lab complete. That's a win for today.</b> Notice: /26 gives mask 192 and block 64."; after(); }
       };
       $("#sl").addEventListener("input", upd); upd(); $("#sl").focus();
     }
   }
 
   function clue() {
-    stage = 1;
+    keyHandler = null;
     const c = C.clues[ci];
-    let missed = false, hintOn = false, hintBtn = true;
+    let missed = false;
     const total = C.clues.length;
     const head = `<div class="dc-cluehead"><span class="kicker">Clue ${ci + 1} of ${total}</span>${c.lv ? `<span class="dc-lv ${c.lv === "BOSS" ? "boss" : c.lv === "GUIDED" ? "guided" : ""}">${c.lv}</span>` : ""}</div>`;
     const finish = expl => {
+      keyHandler = null;
       clueTotal++; if (!missed) firstRight++;
       $("#fb").innerHTML = `<div class="feedback good"><h3>${missed ? "Got it." : "First try."}</h3><p>${expl}</p></div>`;
       $("#nx").innerHTML = `<button class="btn primary" id="nextClue">${ci < total - 1 ? "Next clue" : "Close the case"}</button>`;
@@ -213,12 +298,13 @@ function dcase(arg) {
       $("#nextClue").focus();
     };
     const wrong = (msg, el) => { missed = true; if (el) { el.classList.add("shake"); setTimeout(() => el.classList.remove("shake"), 400); } $("#fb").innerHTML = `<div class="feedback bad"><h3>Not yet. Try again.</h3><p>${msg}</p></div>`; beep(false); };
+    const evBox = tag => `<div class="dc-ev"><span class="dc-evl">EVIDENCE #${ci + 1} · ${tag}</span><p>${c.ev}</p></div>`;
 
     if (c.kind === "tower") {
       const tower = [7, 6, 5, 4, 3, 2, 1].map(l => `<div class="fl ${l === c.l ? "cur" : l > c.l ? "ok" : "dim"}"><span class="n">L${l}</span><span class="nm">${LN[l]}</span><span class="tg">${l > c.l ? "CLEARED" : l === c.l ? "PIP IS HERE" : ""}</span></div>`).join("");
       const units = ["Data", "Segment", "Packet", "Frame", "Bits"].map(u => `<span class="${u === c.u ? "on" : ""}">${u}</span>`).join("→");
       app.innerHTML = shell(1, `${head}<div class="dc-body"><div class="dc-tower">${tower}</div><div class="dc-right">
-        <div class="dc-ev"><span class="dc-evl">EVIDENCE #${ci + 1} · FLOOR L${c.l}</span><p>${c.ev}</p></div>
+        ${evBox("FLOOR L" + c.l)}
         <h2 class="dc-q">${esc(c.q)}</h2><div class="opts" id="opts">${c.o.map((l, k) => `<button class="opt" data-l="${l}"><span class="k">${k + 1}</span><span>Layer ${l} (${LN[l]})</span></button>`).join("")}</div>
         <div id="fb"></div><div class="row" id="nx"></div><p class="dc-units">PDU right now: ${units}</p></div></div>`);
       const pick = b => {
@@ -229,9 +315,23 @@ function dcase(arg) {
       };
       app.querySelectorAll("#opts .opt").forEach(b => b.onclick = () => pick(b));
       keyHandler = e => { const b = app.querySelectorAll("#opts .opt")[+e.key - 1]; if (/^[1-3]$/.test(e.key) && b) pick(b); };
+    } else if (c.kind === "mcq") {
+      const opts = shuffle(c.o.map((t, i) => ({ t, ok: i === 0 })));
+      app.innerHTML = shell(1, `${head}${evBox("READ IT")}
+        <h2 class="dc-q">${esc(c.q)}</h2><div class="opts" id="opts">${opts.map((o, k) => `<button class="opt" data-ok="${o.ok ? 1 : 0}"><span class="k">${k + 1}</span><span>${esc(o.t)}</span></button>`).join("")}</div>
+        <div id="fb"></div><div class="row" id="nx"></div>`);
+      const btns = app.querySelectorAll("#opts .opt");
+      const pick = b => {
+        if (b.disabled) return;
+        if (b.dataset.ok !== "1") { b.classList.add("wrong"); b.disabled = true; return wrong("Re-read the bold words in the evidence and try another answer.", b); }
+        b.classList.add("right"); btns.forEach(x => x.disabled = true); beep(true); addXP(10);
+        finish(c.f);
+      };
+      btns.forEach(b => b.onclick = () => pick(b));
+      keyHandler = e => { const b = btns[+e.key - 1]; if (/^[1-9]$/.test(e.key) && b) pick(b); };
     } else if (c.kind === "decode") {
       const PV = [128, 64, 32, 16, 8, 4, 2, 1];
-      app.innerHTML = shell(1, `${head}<div class="dc-ev"><span class="dc-evl">EVIDENCE #${ci + 1} · DECODE</span><p>${c.ev}</p></div>
+      app.innerHTML = shell(1, `${head}${evBox("DECODE")}
         <div class="dc-board">${[...c.b].map((x, i) => `<div><span class="pv">${PV[i]}</span><button class="bit${x === "1" ? " one" : ""}" data-i="${i}" ${x === "1" ? "" : "disabled"} aria-label="Bit worth ${PV[i]}, ${x === "1" ? "on" : "off"}">${x}</button></div>`).join("")}</div>
         <p class="dc-sum" id="sm">Tap each lit 1 to collect its value.</p>
         <form class="type-row" id="tf"><input id="ti" inputmode="numeric" autocomplete="off" placeholder="What number is this?" aria-label="Decimal value" /><button class="btn primary">Check</button></form>
@@ -246,7 +346,7 @@ function dcase(arg) {
       $("#ti").focus();
     } else if (c.kind === "encode") {
       const PV = [128, 64, 32, 16, 8, 4, 2, 1];
-      app.innerHTML = shell(1, `${head}<div class="dc-ev"><span class="dc-evl">EVIDENCE #${ci + 1} · ENCODE</span><p>${c.ev}</p></div>
+      app.innerHTML = shell(1, `${head}${evBox("ENCODE")}
         <div class="dc-board">${PV.map((v, i) => `<div><span class="pv">${v}</span><button class="bit tg" data-i="${i}" aria-pressed="false" aria-label="Bit worth ${v}">0</button></div>`).join("")}</div>
         <p class="dc-sum" id="sm">Total: <b>0</b> / ${c.target}</p><div id="fb"></div><div class="row" id="nx"></div>`);
       const bits = app.querySelectorAll(".bit.tg");
@@ -259,27 +359,29 @@ function dcase(arg) {
       });
       bits[0].focus();
     } else if (c.kind === "type") {
-      app.innerHTML = shell(1, `${head}<div class="dc-ev"><span class="dc-evl">EVIDENCE #${ci + 1} · FINAL LOCK</span><p>${c.ev}</p></div>
-        <h2 class="dc-q">${esc(c.q)}</h2><form class="type-row" id="tf"><input id="ti" autocomplete="off" placeholder="Type the code" aria-label="Your answer" /><button class="btn primary">Check</button></form>
+      app.innerHTML = shell(1, `${head}${evBox("TYPE IT")}
+        <h2 class="dc-q">${esc(c.q)}</h2><form class="type-row" id="tf"><input id="ti" autocomplete="off" placeholder="Type your answer" aria-label="Your answer" /><button class="btn primary">Check</button></form>
         <div id="fb"></div><div class="row" id="nx"></div>`);
       $("#tf").onsubmit = e => {
         e.preventDefault(); const v = $("#ti").value.trim(); if (!v) return;
-        if (v.replace(/\s/g, "") !== c.a) { $("#ti").select(); return wrong(c.hint, $("#tf")); }
+        if (!matches(v, c.a)) { $("#ti").select(); return wrong(c.hint, $("#tf")); }
         $("#ti").disabled = true; beep(true); addXP(15); finish(c.f);
       };
       $("#ti").focus();
     } else if (c.kind === "order") {
       app.innerHTML = shell(1, `${head}<h2 class="dc-h2">${esc(c.title)}</h2><p class="muted">${esc(c.text)}</p><div id="ord"></div><div id="fb"></div><div class="row" id="nx"></div>`);
-      orderWidget($("#ord"), c, () => { addXP(15); finish("That's the whole method: <b>" + c.items.map(esc).join(" → ") + "</b>."); }, () => { missed = true; });
+      orderWidget($("#ord"), c, () => { addXP(15); finish("In order: <b>" + c.items.map(esc).join(" → ") + "</b>."); }, () => { missed = true; });
     } else if (c.kind === "subnet") {
       subnetCase(c, head, finish, wrong, () => { missed = true; });
     }
   }
 
   function subnetCase(c, head, finish, wrong, markMiss) {
-    const k = sub(c.n), net = Math.floor(c.h / k.blk) * k.blk, A = [k.mask, k.blk, net, net + k.blk - 1, k.hosts];
-    const LBL = ["Mask octet", "Block size", "Network", "Broadcast", "Usable hosts"];
-    const Qs = [`/${c.n} means what in the last mask octet?`, "What's the block size?", `Which network is .${c.h} in? (last octet)`, "What's the broadcast address? (last octet)", "How many usable hosts?"];
+    const k = sub(c.n), net = Math.floor(c.h / k.blk) * k.blk, bc = net + k.blk - 1;
+    const A = [k.mask, k.blk, net, bc, k.hosts, net + 1, bc - 1];
+    const LBL = ["Mask octet", "Block size", "Network", "Broadcast", "Usable hosts", "First usable", "Last usable"];
+    const Qs = [`/${c.n} means what in the last mask octet?`, "What's the block size?", `Which network is .${c.h} in? (last octet)`, "What's the broadcast address? (last octet)", "How many usable hosts?", "What's the first usable host? (last octet)", "What's the last usable host? (last octet)"];
+    const N = c.range ? 7 : 5, DOT = [2, 3, 5, 6];
     const bits = "1".repeat(k.ones) + "0".repeat(8 - k.ones);
     const sumOnes = [128, 64, 32, 16, 8, 4, 2, 1].slice(0, k.ones);
     const starts = []; for (let x = 0; x < 256; x += k.blk) starts.push(x);
@@ -289,46 +391,47 @@ function dcase(arg) {
       `Block size = <b>256 − ${k.mask}</b>.`,
       `Count up by ${k.blk}: ${near.join(", ")}... Which one is at or just below <b>.${c.h}</b>?`,
       `Broadcast = <b>next network minus 1</b>. The next network after .${net} is .${net + k.blk}.`,
-      `Hosts = <b>block − 2</b>, because the network and broadcast addresses can't go to devices.`
+      `Hosts = <b>block − 2</b>, because the network and broadcast addresses can't go to devices.`,
+      `First usable = <b>network + 1</b>. The network is .${net}.`,
+      `Last usable = <b>broadcast − 1</b>. The broadcast is .${bc}.`
     ];
-    const METHOD = ["Slash minus 24 tells you how many 1s are in the last octet. Add their place values.", "256 minus the mask.", "Count up from 0 by the block size and stop at or below the host number.", "Take the next network and subtract 1.", "Block size minus 2."];
+    const METHOD = ["Slash minus 24 tells you how many 1s are in the last octet. Add their place values.", "256 minus the mask.", "Count up from 0 by the block size and stop at or below the host number.", "Take the next network and subtract 1.", "Block size minus 2.", "Network plus 1.", "Broadcast minus 1."];
     const WHY = [
       `${k.ones} ones = ${sumOnes.join(" + ")} = <b>${k.mask}</b>.`,
       `256 − ${k.mask} = <b>${k.blk}</b>.`,
       `${near.join(", ")}: .${c.h} falls in the block that starts at <b>.${net}</b>.`,
-      `Next network .${net + k.blk} − 1 = <b>.${net + k.blk - 1}</b>.`,
-      `${k.blk} − 2 = <b>${k.hosts}</b> usable hosts.`
+      `Next network .${net + k.blk} − 1 = <b>.${bc}</b>.`,
+      `${k.blk} − 2 = <b>${k.hosts}</b> usable hosts.`,
+      `.${net} + 1 = <b>.${net + 1}</b>.`,
+      `.${bc} − 1 = <b>.${bc - 1}</b>.`
     ];
     let si = 0, misses = 0, showHint = c.lv === "GUIDED";
     function draw() {
       const cnt = 256 / k.blk;
       const segs = si >= 2 ? Array.from({ length: cnt }, (_, i) => `<div class="seg${si >= 3 && i * k.blk === net ? " net" : ""}" style="width:${100 / cnt}%"></div>`).join("") : `<div class="seg" style="width:100%"></div>`;
       app.innerHTML = shell(1, `${head}
-        <div class="dc-ev"><span class="dc-evl">DEVICE LOG #${ci + 1} · FIND ITS SUBNET</span><p>${esc(c.story)} Address: <code>${c.ip}/${c.n}</code></p></div>
-        <div class="dc-track">${LBL.map((l, i) => `<div class="${i < si ? "dn" : i === si ? "cur" : ""}"><span>${l}</span><b>${i < si ? (i === 2 || i === 3 ? "." : "") + A[i] : "?"}</b></div>`).join("")}</div>
+        <div class="dc-ev"><span class="dc-evl">DEVICE LOG #${ci + 1} · FIND ITS ${c.range ? "RANGE" : "SUBNET"}</span><p>${esc(c.story)} Address: <code>${c.ip}/${c.n}</code></p></div>
+        <div class="dc-track" style="grid-template-columns:repeat(${N},1fr)">${LBL.slice(0, N).map((l, i) => `<div class="${i < si ? "dn" : i === si ? "cur" : ""}"><span>${l}</span><b>${i < si ? (DOT.includes(i) ? "." : "") + A[i] : "?"}</b></div>`).join("")}</div>
         <div class="dc-street"><div class="bar">${segs}</div><div class="mk" style="left:${(c.h + 0.5) / 256 * 100}%">.${c.h}</div><div class="ends"><span>.0</span><span>last octet</span><span>.255</span></div></div>
-        ${si < 5 ? `<h2 class="dc-q">Step ${si + 1} of 5 · ${esc(Qs[si])}</h2>
+        ${si < N ? `<h2 class="dc-q">Step ${si + 1} of ${N} · ${esc(Qs[si])}</h2>
         <div id="hint">${showHint ? `<div class="dc-hint">${HINT[si]}</div>` : c.lv === "HINT ON TAP" ? `<button class="btn ghost sm" id="hb">Hint</button>` : ""}</div>
         <form class="type-row" id="tf"><input id="ti" inputmode="numeric" autocomplete="off" placeholder="Type a number" aria-label="${LBL[si]}" /><button class="btn primary">Check</button></form>` : ""}
         <div id="fb"></div><div class="row" id="nx"></div>`);
-      if (si >= 5) return finish(`<b>${c.ip}/${c.n}</b> is in network <b>.${net}</b>, broadcast <b>.${net + k.blk - 1}</b>, with <b>${k.hosts}</b> usable hosts.${c.lv === "BOSS" ? " You found the phantom." : ""}`);
+      if (si >= N) return finish(`<b>${c.ip}/${c.n}</b> is in network <b>.${net}</b>, broadcast <b>.${bc}</b>, with <b>${k.hosts}</b> usable hosts${c.range ? ` from <b>.${net + 1}</b> to <b>.${bc - 1}</b>` : ""}.`);
       if ($("#hb")) $("#hb").onclick = () => { showHint = true; $("#hint").innerHTML = `<div class="dc-hint">${HINT[si]}</div>`; $("#ti").focus(); };
       $("#tf").onsubmit = e => {
         e.preventDefault(); const raw = $("#ti").value.trim(); if (!raw) return;
         const v = +raw.split(".").pop();
         if (v !== A[si]) {
           misses++; markMiss(); $("#ti").select();
-          if (c.lv === "BOSS") {
-            const msg = misses === 1 ? `Method: ${METHOD[si]}` : HINT[si];
-            return wrong(msg, $("#tf"));
-          }
+          if (c.lv === "BOSS") return wrong(misses === 1 ? `Method: ${METHOD[si]}` : HINT[si], $("#tf"));
           showHint = true; $("#hint").innerHTML = `<div class="dc-hint">${HINT[si]}</div>`;
           return wrong("Use the hint above and try again.", $("#tf"));
         }
         beep(true); addXP(5);
         $("#ti").disabled = true;
         $("#fb").innerHTML = `<div class="feedback good"><h3>Step ${si + 1} done.</h3><p>Why: ${WHY[si]}</p></div>`;
-        $("#nx").innerHTML = `<button class="btn primary" id="ns">${si < 4 ? "Next step" : "Trace it"}</button>`;
+        $("#nx").innerHTML = `<button class="btn primary" id="ns">${si < N - 1 ? "Next step" : "Trace it"}</button>`;
         $("#ns").onclick = () => { si++; misses = 0; showHint = c.lv === "GUIDED"; draw(); };
         $("#ns").focus();
       };
@@ -338,17 +441,15 @@ function dcase(arg) {
   }
 
   function closed() {
-    stage = 2;
+    const banner = actDone(n, C.id);
     app.innerHTML = shell(2, `<div class="dc-stamp">CASE CLOSED</div>
       <p>${C.closed}</p>
-      <div class="dc-how"><div><b>FIRST-TRY CLUES</b><span class="dc-score">${firstRight}/${clueTotal}</span></div><div><b>REMEMBER</b>${C.recap.map(esc).join("<br>")}</div></div>
-      <h2 class="dc-h2">Last step: the 3-round quiz</h2>
-      <p class="muted">Missed questions keep coming back until you get them right. ${dayDone(n) ? "" : `Finish it to unlock Day ${n + 1}.`}</p>
-      <div class="row"><button class="btn primary" id="goQuiz">Start the quiz</button><button class="btn ghost" data-go="daily">Stop for now</button></div>`);
-    $("#goQuiz").onclick = quiz; $("#goQuiz").focus();
-    scheduleSave();
+      ${banner}
+      <div class="dc-how"><div><b>FIRST-TRY CLUES</b><span class="dc-score">${firstRight}/${clueTotal}</span></div><div style="grid-column:span 2"><b>REMEMBER</b>${C.recap.map(esc).join("<br>")}</div></div>
+      ${actEndRow(n, C.id, "Repeat the case")}`);
+    $("#rep").onclick = () => caseRun(n, C);
+    (app.querySelector(".row .btn.primary") || $("#rep")).focus();
   }
-  function quiz() { playRound(CHAPTERS.find(x => x.id === C.quiz), { day: n }); }
   brief();
 }
 
@@ -365,16 +466,16 @@ function orderWidget(el, s, onDone, onMiss) {
   });
 }
 
-// days without a case file yet: practice the matching chapters
+// days without a module yet: practice the matching chapters
 function dayPractice(n) {
   const [t] = DAY_LIST[n - 1];
   const chs = dayChapters(n);
   app.innerHTML = `
   <article class="story">
-    <button class="btn ghost sm back" data-go="daily">Back to Daily Cases</button>
+    <button class="btn ghost sm back" data-go="daily">Back to all days</button>
     <span class="kicker">Day ${n} · Unlocked</span>
     <h1>${esc(t)}</h1>
-    <div class="scene">${PIP.replace("CLS", "avatar")}<p>This day's case file is still being written. Until it's ready, practice the chapters that cover today's topic. Finishing any of their 3-round quizzes closes Day ${n} and unlocks Day ${n + 1}.</p></div>
+    <div class="scene">${PIP.replace("CLS", "avatar")}<p>This day's module is still being written. Until it's ready, practice the chapters that cover today's topic. Finishing any of their 3-round quizzes completes Day ${n} and unlocks Day ${n + 1}.</p></div>
     <div class="side-grid" style="margin-top:16px">
       ${chs.length ? chs.map(c => `<button class="side" data-dayq="${c.id}"><h3>${esc(c.title)}</h3><span class="sub">${esc(c.place)}</span><span class="meta"><span>3-round quiz</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span></button>`).join("")
         : `<p class="muted">No chapter matches this day yet. Use a Lightning Round or the Brain Dump Sprint for now.</p>`}

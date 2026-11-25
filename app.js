@@ -146,7 +146,7 @@ function go(view, arg) {
   if (cleanup) { cleanup(); cleanup = null; }
   clearInterval(window.__qTimer);
   keyHandler = null;
-  ({ home, map, chapter, sprint, lightning, daily, dcase }[view] || home)(arg);
+  ({ home, map, chapter, sprint, lightning, daily, dcase, dday, dact }[view] || home)(arg);
   window.scrollTo(0, 0);
   app.focus({ preventScroll: true });
 }
@@ -168,11 +168,11 @@ function home() {
     </div>
     ${PIP.replace("CLS", "hero-pip")}
   </section>
-  <button class="mode dc-mode" data-go="dcase" data-arg="${nextDay()}">
+  <button class="mode dc-mode" data-go="dday" data-arg="${nextDay()}">
     <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/><path d="M8 13h8M8 16h5"/></svg></span>
-    <span><h2>Daily Cases</h2>
-    <p>One detective case per study day. Close it and pass its 3-round quiz to unlock the next day. Up next: <b>Day ${nextDay()}, ${esc(CASES[nextDay()] ? CASES[nextDay()].title : DAY_LIST[nextDay() - 1][0])}</b>.</p></span>
-    <span class="tag">${Object.keys(state.daily).length}/${DAY_LIST.length} days closed</span>
+    <span><h2>Daily Modules</h2>
+    <p>Each study day is a module with a case file, sorting games and a 3-round quiz. Finish a day to unlock the next. Up next: <b>Day ${nextDay()}, ${esc(dayTitle(nextDay()))}</b>.</p></span>
+    <span class="tag">${daysClosed()}/${DAY_LIST.length} days complete</span>
   </button>
   <div class="modes">
     <button class="mode" data-go="map">
@@ -222,7 +222,7 @@ function map() {
   const side = CHAPTERS.filter(c => c.region === "side");
   const abbr = CHAPTERS.filter(c => c.region === "abbr");
   app.innerHTML = `
-  <button class="btn ghost sm" data-go="daily" style="margin-top:18px">Daily Cases: ${Object.keys(state.daily).length}/${DAY_LIST.length} closed</button>
+  <button class="btn ghost sm" data-go="daily" style="margin-top:18px">Daily Modules: ${daysClosed()}/${DAY_LIST.length} complete</button>
   <div class="section-h"><h2>The Brain Dump Trail</h2><span class="muted">Page 1 of your sheet, in memorizing order</span></div>
   <div class="trail">
     ${main.map((c, i) => `
@@ -377,7 +377,7 @@ function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
 // ---------- quiz player (story): 3 rounds, missed questions repeat until right ----------
 const QUIZ_ROUNDS = 3;
 function playRound(c, opt = {}) {
-  const day = opt.day || 0, exitTo = day ? "daily" : "map";
+  const day = opt.day || 0, exitTo = day ? (DAYS[day] ? "dday" : "daily") : "map", exitArg = day && DAYS[day] ? day : "";
   const t = tierFor(c), T = TIERS[t];
   const used = new Set(); const usedOrders = new Set();
   const xp0 = state.xp;
@@ -414,7 +414,7 @@ function playRound(c, opt = {}) {
           }
         },
         onNext() { idx++; next(); },
-        exit: exitTo
+        exit: exitTo, exitArg
       });
     }
     function endRound() {
@@ -427,7 +427,7 @@ function playRound(c, opt = {}) {
         <h1>${right === total ? "Clean round." : "Every miss fixed."}</h1>
         <p class="score">${right} / ${total} on the first try${retried ? ` · ${retried} retr${retried === 1 ? "y" : "ies"} until right` : ""}</p>
         <p class="muted">Round ${round + 1} uses different questions from the same chapter.</p>
-        <div class="row"><button class="btn primary" id="nextRound">Start round ${round + 1}</button><button class="btn" data-go="${exitTo}">Stop for now</button></div>
+        <div class="row"><button class="btn primary" id="nextRound">Start round ${round + 1}</button><button class="btn" data-go="${exitTo}" data-arg="${exitArg}">Stop for now</button></div>
       </section>`;
       $("#nextRound").addEventListener("click", startRound);
       $("#nextRound").focus();
@@ -441,11 +441,9 @@ function playRound(c, opt = {}) {
     const s = pct >= 0.95 ? 3 : pct >= 0.7 ? 2 : pct > 0 ? 1 : 0;
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
     state.plays[c.id] = (state.plays[c.id] || 0) + 1;
-    const newDay = day && !state.daily[day];
-    if (day) state.daily[day] = 1;
-    if (newDay) addXP(50);
     if (s === 3) addXP(25 * T.mult); else scheduleSave();
-    const dayBanner = day ? `<div class="dc-unlock"><span class="kicker">Day ${day} · Case closed</span><p>${newDay && day < DAY_LIST.length && day >= 3 ? `<b>Day ${day + 1} is unlocked:</b> ${esc(DAY_LIST[day][0])}. +50 XP` : day < DAY_LIST.length ? `<b>Up next, Day ${day + 1}:</b> ${esc(DAY_LIST[day][0])}.${newDay ? " +50 XP" : ""}` : "That was the last day. You're ready for the exam."}</p>${day < DAY_LIST.length ? `<button class="btn amber" data-go="dcase" data-arg="${day + 1}">Go to Day ${day + 1}</button>` : ""}</div>` : "";
+    const dayBanner = day ? actDone(day, opt.act || null) : "";
+    const nxA = day && opt.act ? nextAct(day, opt.act) : null;
     const m = chapterMastery(c);
     const nextT = TIERS[tierFor(c)];
     const dumpArg = c.sprint || "";
@@ -461,9 +459,10 @@ function playRound(c, opt = {}) {
       ${missedAll.length ? `<div class="missed"><h3>Write these on a sticky note</h3><ul>${missedAll.map(q => `<li>${q.kind === "order" ? esc(q.order.prompt) + " <b>" + esc(q.order.items.join(" > ")) + "</b>" : esc(q.fact.ask) + " <b>" + esc(show(q.fact.a)) + "</b>" + (q.fact.hook ? `<span class="li-hook">${esc(q.fact.hook)}</span>` : "")}</li>`).join("")}</ul></div>` : ""}
       <h2 style="margin-top:22px;font-size:1.25rem">Want to repeat the quiz or go to Brain Dump mode?</h2>
       <div class="row">
-        <button class="btn primary" id="again">Repeat the quiz</button>
+        ${nxA ? `<button class="btn primary" data-go="dact" data-arg="${actKey(day, nxA.id)}">Next: ${esc(actTitle(day, nxA))}</button>` : ""}
+        <button class="btn${nxA ? "" : " primary"}" id="again">Repeat the quiz</button>
         <button class="btn amber" data-go="sprint" ${dumpArg ? `data-arg="${dumpArg}"` : ""}>${dumpArg ? `Brain Dump mode: ${esc(SPRINT[dumpArg].title)}` : "Brain Dump mode"}</button>
-        <button class="btn ghost" data-go="${exitTo}">${day ? "Back to Daily Cases" : "Back to map"}</button>
+        <button class="btn ghost" data-go="${exitTo}" data-arg="${exitArg}">${day ? (DAYS[day] ? `Back to Day ${day}` : "Back to all days") : "Back to map"}</button>
       </div>
     </section>`;
     $("#again").addEventListener("click", () => playRound(c, opt));
@@ -479,7 +478,7 @@ function renderQuestion(q, o) {
   const prompt = q.kind === "order" ? q.order.prompt : q.fact.ask;
   app.innerHTML = `
   <section class="q-wrap">
-    <div class="q-top">${o.header || ""}<button class="btn ghost sm" data-go="${o.exit}">Quit</button></div>
+    <div class="q-top">${o.header || ""}<button class="btn ghost sm" data-go="${o.exit}"${o.exitArg ? ` data-arg="${o.exitArg}"` : ""}>Quit</button></div>
     ${o.top || ""}
     ${o.time ? `<div class="qtimer" aria-label="Time left"><div id="qtfill"></div><span id="qtnum">${o.time}s</span></div>` : ""}
     <div class="q-card" id="card">
