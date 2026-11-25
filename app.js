@@ -146,7 +146,7 @@ function go(view, arg) {
   if (cleanup) { cleanup(); cleanup = null; }
   clearInterval(window.__qTimer);
   keyHandler = null;
-  ({ home, map, chapter, sprint, lightning, daily, dcase, dday, dact }[view] || home)(arg);
+  ({ home, map, chapter, sprint, lightning, daily, dcase, dday, dact, cm, cmod, clesson, ccards, cnotes, cquiz }[view] || home)(arg);
   window.scrollTo(0, 0);
   app.focus({ preventScroll: true });
 }
@@ -168,10 +168,16 @@ function home() {
     </div>
     ${PIP.replace("CLS", "hero-pip")}
   </section>
+  <button class="mode dc-mode cm-mode" data-go="cm">
+    <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M8 8h6M8 12h6M18 20h2V7"/></svg></span>
+    <span><h2>CertMaster Modules</h2>
+    <p>Your CompTIA CertMaster course, lesson by lesson. Notes, flip cards and a quiz that covers every term and explanation. ${typeof cmHomeLine === "function" ? cmHomeLine() : ""}</p></span>
+    <span class="tag">${typeof CM === "object" ? Object.keys(CM).filter(n => cmModDone(+n)).length : 0}/14 modules complete</span>
+  </button>
   <button class="mode dc-mode" data-go="dday" data-arg="${nextDay()}">
     <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/><path d="M8 13h8M8 16h5"/></svg></span>
     <span><h2>Daily Modules</h2>
-    <p>Each study day is a module with a case file, sorting games and a 3-round quiz. Finish a day to unlock the next. Up next: <b>Day ${nextDay()}, ${esc(dayTitle(nextDay()))}</b>.</p></span>
+    <p>Each study day is a module with a case file, sorting games and a 3-round quiz. Every day is open. Up next: <b>Day ${nextDay()}, ${esc(dayTitle(nextDay()))}</b>.</p></span>
     <span class="tag">${daysClosed()}/${DAY_LIST.length} days complete</span>
   </button>
   <div class="modes">
@@ -333,7 +339,7 @@ function makeQ(c, f, forceMcq, T = TIERS[0]) {
   if (opts.length < 2) return { kind: "type", fact: f, c };
   return { kind: "mcq", fact: f, opts, c };
 }
-function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
+function buildRound(c, T, used = new Set(), usedOrders = new Set(), R = QUIZ_ROUNDS) {
   let gsAll = groups(c);
   // skip items already asked earlier in this quiz, unless the chapter is too small
   const fresh = gsAll.filter(g => !used.has(itemKey(g[0])));
@@ -348,7 +354,7 @@ function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
   const ord = ordList.length && (freshOrders.length ? Math.random() < 0.8 : Math.random() < 0.3) ? ordList[Math.floor(Math.random() * ordList.length)] : null;
   const orderQ = ord ? { kind: "order", order: ord, c } : null;
   // small chapters: spread items across the 3 rounds instead of repeating them
-  const perRound = Math.max(5, Math.ceil(gsAll.length / QUIZ_ROUNDS));
+  const perRound = Math.max(5, Math.ceil(gsAll.length / R));
   const take = Math.max(1, Math.min(T.n, perRound) - (orderQ ? 1 : 0), 1);
   const catOf = g => g.facts[0].cat || String(g.facts[0].key || "").split("|")[0] || "x";
   // quota per category (largest remainder), so every type of question shows up each round
@@ -377,8 +383,10 @@ function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
 // ---------- quiz player (story): 3 rounds, missed questions repeat until right ----------
 const QUIZ_ROUNDS = 3;
 function playRound(c, opt = {}) {
-  const day = opt.day || 0, exitTo = day ? (DAYS[day] ? "dday" : "daily") : "map", exitArg = day && DAYS[day] ? day : "";
+  const day = opt.day || 0, exitTo = opt.exit || (day ? (DAYS[day] ? "dday" : "daily") : "map"), exitArg = opt.exit ? (opt.exitArg || "") : (day && DAYS[day] ? day : "");
   const t = tierFor(c), T = TIERS[t];
+  // CertMaster lesson quizzes cover every card: at least 3 rounds, more if the lesson is big
+  const QUIZ_ROUNDS = c.cm ? Math.max(3, Math.ceil(groups(c).length / T.n)) : 3;
   const used = new Set(); const usedOrders = new Set();
   const xp0 = state.xp;
   let firstRight = 0, firstTotal = 0;
@@ -387,7 +395,7 @@ function playRound(c, opt = {}) {
 
   function startRound() {
     round++;
-    const queue = buildRound(c, T, used, usedOrders);
+    const queue = buildRound(c, T, used, usedOrders, QUIZ_ROUNDS);
     queue.forEach(q => { if (q.fact) used.add(itemKey(q.fact)); else usedOrders.add(q.order.prompt); });
     const total = queue.length;
     const results = [];
@@ -402,7 +410,7 @@ function playRound(c, opt = {}) {
       renderQuestion(q, {
         header: `<div class="dots"><span class="combo" style="margin-right:8px">Round ${round}/${QUIZ_ROUNDS}</span>${dots}<span class="tier t${t}" style="margin-left:8px">${T.name}</span>${retried ? `<span class="muted" style="font-size:.8rem;margin-left:6px">${left - (first ? total - idx : 0)} to fix</span>` : ""}</div>`,
         kicker: first ? `${c.title} · Round ${round} · Question ${idx + 1} of ${total}` : "Pip came back around. Get this one right to finish the round",
-        time: T.time ? (q.kind === "order" ? T.time * 2 : T.time) : 0,
+        time: T.time && !c.cm && !c.notime ? (q.kind === "order" ? T.time * 2 : T.time) : 0,
         mult: first ? T.mult : T.mult * 0.5,
         onAnswer(ok) {
           if (q.fact) record(q.fact, ok);
@@ -442,7 +450,7 @@ function playRound(c, opt = {}) {
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
     state.plays[c.id] = (state.plays[c.id] || 0) + 1;
     if (s === 3) addXP(25 * T.mult); else scheduleSave();
-    const dayBanner = day ? actDone(day, opt.act || null) : "";
+    const dayBanner = opt.onDone ? opt.onDone() : day ? actDone(day, opt.act || null) : "";
     const nxA = day && opt.act ? nextAct(day, opt.act) : null;
     const m = chapterMastery(c);
     const nextT = TIERS[tierFor(c)];
@@ -462,7 +470,7 @@ function playRound(c, opt = {}) {
         ${nxA ? `<button class="btn primary" data-go="dact" data-arg="${actKey(day, nxA.id)}">Next: ${esc(actTitle(day, nxA))}</button>` : ""}
         <button class="btn${nxA ? "" : " primary"}" id="again">Repeat the quiz</button>
         <button class="btn amber" data-go="sprint" ${dumpArg ? `data-arg="${dumpArg}"` : ""}>${dumpArg ? `Brain Dump mode: ${esc(SPRINT[dumpArg].title)}` : "Brain Dump mode"}</button>
-        <button class="btn ghost" data-go="${exitTo}" data-arg="${exitArg}">${day ? (DAYS[day] ? `Back to Day ${day}` : "Back to all days") : "Back to map"}</button>
+        <button class="btn ghost" data-go="${exitTo}" data-arg="${exitArg}">${opt.backLbl || (day ? (DAYS[day] ? `Back to Day ${day}` : "Back to all days") : "Back to map")}</button>
       </div>
     </section>`;
     $("#again").addEventListener("click", () => playRound(c, opt));
@@ -501,7 +509,7 @@ function renderQuestion(q, o) {
     const hook = (q.fact && q.fact.hook) || (q.c && q.c.hook);
     const allLine = q.fact && q.fact.all ? `<p class="allans">All correct answers: <b>${esc(q.fact.all.join(", "))}</b></p>` : "";
     fb.innerHTML = ok
-      ? `<div class="feedback good"><h3>${["Nailed it.", "Correct.", "Yes.", "That's the one.", "Pip approves."][Math.floor(Math.random() * 5)]}</h3>${allLine}</div>`
+      ? `<div class="feedback good"><h3>${["Nailed it.", "Correct.", "Yes.", "That's the one.", "Pip approves."][Math.floor(Math.random() * 5)]}</h3>${allLine}${q.fact && q.fact.why ? `<p class="hookline">${esc(q.fact.why)}</p>` : ""}</div>`
       : `<div class="feedback bad"><h3>${timedOut ? "Time's up." : "Not quite."} You'll see this one again.</h3><p>Answer: <span class="ans">${esc(correctText)}</span></p>${allLine}${hook ? `<p class="hookline">Hook: ${esc(hook)}</p>` : ""}</div>`;
     actions.innerHTML = `<span></span><button class="btn primary" id="nextBtn">Next</button>`;
     $("#nextBtn").addEventListener("click", o.onNext);

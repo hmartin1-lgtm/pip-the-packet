@@ -57,7 +57,7 @@ const DAY_LIST = [
 ];
 
 const sub = n => { const blk = 2 ** (32 - n); return { mask: 256 - blk, blk, hosts: blk - 2, ones: n - 24 }; };
-const DUMP = { 1: "osi", 2: "subnet", 3: "subnet", 4: "subnet", 5: "ports", 6: "all", 7: "tshoot", 8: "copper", 9: "copper", 10: "fiber", 11: "all", 12: "ad" };
+const DUMP = { 1: "osi", 2: "subnet", 3: "subnet", 4: "subnet", 5: "ports", 6: "all", 7: "tshoot", 8: "copper", 9: "copper", 10: "fiber", 11: "all", 12: "ad", 13: "ports", 14: "all", 15: "ports", 16: "syslog", 17: "all", 18: "all", 19: "osi", 20: "ports", 21: "all", 22: "wifi", 23: "wifi", 24: "ports", 25: "copper", 26: "tshoot", 27: "wifi", 28: "all" };
 const ACT_LBL = { case: "Case file", sort: "Sorting game", quiz: "3-round quiz" };
 
 // ---------- unlock rules ----------
@@ -65,7 +65,7 @@ const actKey = (n, id) => n + "." + id;
 const actIsDone = (n, id) => !!state.daily[actKey(n, id)];
 const dayActs = n => (DAYS[n] ? DAYS[n].acts : []);
 const dayDone = n => !!state.daily[n] || (!!DAYS[n] && DAYS[n].acts.every(a => actIsDone(n, a.id)));
-const dayUnlocked = n => n <= 3 || dayDone(n - 1);
+const dayUnlocked = n => n >= 1 && n <= DAY_LIST.length; // every day is open
 const daysClosed = () => DAY_LIST.filter((_, i) => dayDone(i + 1)).length;
 const nextDay = () => { for (let n = 1; n <= DAY_LIST.length; n++) if (!dayDone(n) && dayUnlocked(n)) return n; return DAY_LIST.length; };
 const dayChapters = n => CHAPTERS.filter(c => c.region !== "daily" && new RegExp(`\\bDay ${n}\\b|\\+ ${n}\\b`).test(c.day));
@@ -88,7 +88,7 @@ function actDone(n, id) {
   let html = "";
   if (!wasDay && dayDone(n)) {
     state.daily[n] = 1; addXP(50);
-    html = `<div class="dc-unlock"><span class="kicker">Day ${n} · Module complete · +50 XP</span><p>${n < DAY_LIST.length ? (n + 1 <= 3 ? `<b>Up next, Day ${n + 1}:</b> ${esc(dayTitle(n + 1))}.` : `<b>Day ${n + 1} is unlocked:</b> ${esc(dayTitle(n + 1))}.`) : "That was the last day. You're ready for the exam."}</p>${n < DAY_LIST.length ? `<button class="btn amber" data-go="dday" data-arg="${n + 1}">Go to Day ${n + 1}</button>` : ""}</div>`;
+    html = `<div class="dc-unlock"><span class="kicker">Day ${n} · Module complete · +50 XP</span><p>${n < DAY_LIST.length ? `<b>Up next, Day ${n + 1}:</b> ${esc(dayTitle(n + 1))}.` : "That was the last day. You're ready for the exam."}</p>${n < DAY_LIST.length ? `<button class="btn amber" data-go="dday" data-arg="${n + 1}">Go to Day ${n + 1}</button>` : ""}</div>`;
   }
   scheduleSave();
   return html;
@@ -111,7 +111,7 @@ function daily() {
   app.innerHTML = `
   <button class="btn ghost sm" data-go="home" style="margin-top:18px">Back home</button>
   <div class="section-h"><h2>Daily Modules</h2><span class="muted">${done}/${DAY_LIST.length} days complete</span></div>
-  <p class="muted dc-lead">Each study day is a module with a few short activities: a case file, sorting games and a 3-round quiz. Finish every activity in a day to unlock the next one. Days 1 to 3 are open now.</p>
+  <p class="muted dc-lead">Each study day is a module with a few short activities: a case file, sorting games and a 3-round quiz. Every day is open, so jump to whatever you need. Finishing every activity in a day checks it off.</p>
   <div class="mbar dc-prog" aria-hidden="true"><div style="width:${done / DAY_LIST.length * 100}%"></div></div>
   <div class="dc-path">
     ${DAY_LIST.map(([t, mode], i) => {
@@ -141,7 +141,7 @@ function dday(arg) {
     <button class="btn ghost sm" data-go="daily" style="margin-top:18px">All days</button>
     <span class="kicker" style="display:block;margin-top:14px">Day ${n} · ${DAY_LIST[n - 1][1]}</span>
     <h1 class="dc-h1">${esc(D.title)}</h1>
-    <p class="muted">${fin}/${acts.length} activities done. ${dayDone(n) ? (n < DAY_LIST.length ? `Day ${n + 1} is open. Replay anything here for extra practice.` : "Every day is complete.") : `Finish all ${acts.length} to unlock Day ${n + 1}. Do them in any order.`}</p>
+    <p class="muted">${fin}/${acts.length} activities done. ${dayDone(n) ? (n < DAY_LIST.length ? `Day ${n} is checked off. Replay anything here for extra practice.` : "Every day is complete.") : `Finish all ${acts.length} to check off Day ${n}. Do them in any order.`}</p>
     <div class="mbar dc-prog" aria-hidden="true"><div style="width:${fin / acts.length * 100}%"></div></div>
     <div class="dc-path">
       ${acts.map((a, i) => {
@@ -157,8 +157,10 @@ function dday(arg) {
     <div class="row" style="margin-top:18px">
       ${nx ? `<button class="btn primary" data-go="dact" data-arg="${actKey(n, nx.id)}">Start: ${esc(actTitle(n, nx))}</button>` : ""}
       <button class="btn amber" data-go="sprint" data-arg="${d}">Brain Dump mode</button>
+      ${markBtn(n)}
     </div>
   </section>`;
+  wireMark(n, dday);
   const b = app.querySelector(".row .btn.primary"); if (b) b.focus({ preventScroll: true });
 }
 
@@ -475,11 +477,25 @@ function dayPractice(n) {
     <button class="btn ghost sm back" data-go="daily">Back to all days</button>
     <span class="kicker">Day ${n} · Unlocked</span>
     <h1>${esc(t)}</h1>
-    <div class="scene">${PIP.replace("CLS", "avatar")}<p>This day's module is still being written. Until it's ready, practice the chapters that cover today's topic. Finishing any of their 3-round quizzes completes Day ${n} and unlocks Day ${n + 1}.</p></div>
+    <div class="scene">${PIP.replace("CLS", "avatar")}<p>This day's module is still being written. Until it's ready, practice the chapters that cover today's topic. Finishing any of their 3-round quizzes checks off Day ${n}.</p></div>
     <div class="side-grid" style="margin-top:16px">
       ${chs.length ? chs.map(c => `<button class="side" data-dayq="${c.id}"><h3>${esc(c.title)}</h3><span class="sub">${esc(c.place)}</span><span class="meta"><span>3-round quiz</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span></button>`).join("")
         : `<p class="muted">No chapter matches this day yet. Use a Lightning Round or the Brain Dump Sprint for now.</p>`}
     </div>
   </article>`;
   app.querySelectorAll("[data-dayq]").forEach(b => b.onclick = () => playRound(CHAPTERS.find(c => c.id === b.dataset.dayq), { day: n }));
+  app.querySelector(".story").insertAdjacentHTML("beforeend", `<div class="row" style="margin-top:18px">${markBtn(n)}</div>`);
+  wireMark(n, dayPractice);
+}
+// "I already did this day" toggle: checks the whole day off (or undoes it)
+function markBtn(n) {
+  return `<button class="btn ghost" id="markDay">${dayDone(n) ? `Unmark Day ${n}` : `Mark Day ${n} as done`}</button>`;
+}
+function wireMark(n, redraw) {
+  const b = $("#markDay"); if (!b) return;
+  b.onclick = () => {
+    if (dayDone(n)) { delete state.daily[n]; dayActs(n).forEach(a => delete state.daily[actKey(n, a.id)]); }
+    else { state.daily[n] = 1; dayActs(n).forEach(a => state.daily[actKey(n, a.id)] = 1); }
+    scheduleSave(); redraw(n);
+  };
 }

@@ -387,3 +387,22 @@ main:focus, main:focus-visible { outline: none; }
 .dc-buckets { display: grid; gap: 10px; }
 .dc-buckets .opt { min-height: 54px; }
 .dc-unlock + .dc-how, .dc-wrap .dc-unlock { margin-top: 14px; }
+
+/* CertMaster Modules */
+.cm-mode { margin-bottom: 12px; }
+.cm-notes .cm-topic { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 16px 0; }
+.cm-notes .cm-topic h2 { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; margin: 0 0 12px; }
+.cm-tn { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; font-family: var(--mono); font-size: .85rem; border: 2px solid var(--amber); color: var(--amber); flex: none; }
+.cm-notes dl { margin: 0; display: grid; gap: 0; }
+.cm-row { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); }
+.cm-row:first-child { border-top: 0; }
+.cm-row dt { font-weight: 700; color: var(--amber); }
+.cm-row dd { margin: 0; line-height: 1.55; }
+.cm-checks { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.cm-checks h3 { font-size: .9rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+.cm-checks details { padding: 6px 0; }
+.cm-checks summary { cursor: pointer; }
+.cm-checks details p { margin: 6px 0 0 18px; color: var(--muted); }
+.cm-card .q-prompt { font-size: 1.6rem; }
+.cm-back { font-size: 1.15rem; line-height: 1.6; background: var(--surface2); border-left: 3px solid var(--amber); padding: 14px 16px; border-radius: 8px; }
+.cm-card .btn .k { font-family: var(--mono); opacity: .7; margin-right: 4px; }
