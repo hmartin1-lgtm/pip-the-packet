@@ -172,7 +172,7 @@ function home() {
     <button class="mode" data-go="map">
       <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg></span>
       <h2>Story Mode</h2>
-      <p>Ten chapters along the Brain Dump Trail plus 12 side quests. Each one is a short story, one memory hook, and a quick 8-question round.</p>
+      <p>Ten chapters along the Brain Dump Trail, 12 side quests, and the Acronym Archive. Each round is 10 questions or fewer, pulled fresh from a big question pool every time.</p>
       <span class="tag">${mainDone}/10 trail chapters cleared</span>
     </button>
     <button class="mode" data-go="sprint">
@@ -184,7 +184,7 @@ function home() {
     <button class="mode" data-go="lightning">
       <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
       <h2>Lightning Round</h2>
-      <p>60 seconds, random questions from everything. Build a combo. Great for a 2-minute start when you can't focus.</p>
+      <p>60 seconds of rapid questions from up to 3 topics you pick, or everything. Build a combo. Great for a 2-minute start when you can't focus.</p>
       <span class="tag">Best streak: ${state.best}</span>
     </button>
   </div>
@@ -214,6 +214,7 @@ function home() {
 function map() {
   const main = CHAPTERS.filter(c => c.region === "main");
   const side = CHAPTERS.filter(c => c.region === "side");
+  const abbr = CHAPTERS.filter(c => c.region === "abbr");
   app.innerHTML = `
   <div class="section-h"><h2>The Brain Dump Trail</h2><span class="muted">Page 1 of your sheet, in memorizing order</span></div>
   <div class="trail">
@@ -236,6 +237,15 @@ function map() {
         <h3>${esc(c.title)}</h3><span class="sub">${esc(c.place)}</span>
         <span class="meta"><span>${esc(c.day)}${state.plays[c.id] ? ` · <b class="tier t${tierFor(c)}">${TIERS[tierFor(c)].name}</b>` : ""}</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span>
       </button>`).join("")}
+  </div>
+  <div class="section-h" id="acronyms"><h2>Acronym Archive</h2><span class="muted">All ${ACR_OFFICIAL.length} official CompTIA acronyms + ${ACR_EXTRAS.length} from your course</span></div>
+  <div class="side-grid">
+    ${abbr.map(c => { const m = chapterMastery(c); return `
+      <button class="side" data-go="chapter" data-arg="${c.id}">
+        <h3>${esc(c.title)}</h3><span class="sub">${esc(c.place)} · ${m.mastered}/${m.total} mastered</span>
+        <div class="mbar" aria-hidden="true"><div style="width:${m.mastered / m.total * 100}%"></div></div>
+        <span class="meta"><span>${state.plays[c.id] ? `<b class="tier t${tierFor(c)}">${TIERS[tierFor(c)].name}</b>` : "New"}</span><span class="stars">${stars(state.stars[c.id] || 0)}</span></span>
+      </button>`; }).join("")}
   </div>`;
 }
 
@@ -283,7 +293,7 @@ function chapter(id) {
   app.innerHTML = `
   <article class="story">
     <button class="btn ghost sm back" data-go="map">Back to map</button>
-    <span class="kicker">${esc(c.region === "main" ? "Brain Dump Trail" : "Side Quest")} · ${esc(c.place)}</span>
+    <span class="kicker">${esc(c.region === "main" ? "Brain Dump Trail" : c.region === "abbr" ? "Acronym Archive" : "Side Quest")} · ${esc(c.place)}</span>
     <h1>${esc(c.title)}</h1>
     <div>${c.story.map(p => `<div class="scene">${PIP.replace("CLS", "avatar")}<p>${esc(p)}</p></div>`).join("")}</div>
     <div class="hook"><span class="kicker">Memory hook</span><p>${esc(c.hook)}</p></div>
@@ -515,7 +525,7 @@ function renderQuestion(q, o) {
 
 // ---------- lightning round ----------
 let ltPick = []; // chapter ids; empty = everything
-const TOPIC = { ipv6: "IPv6", conn: "Connectors", ieee: "IEEE standards", cloud: "Cloud models", cmds: "Commands", ipv4: "IPv4 special addresses" };
+const TOPIC = { acr1: "Acronyms A-D", acr2: "Acronyms E-L", acr3: "Acronyms M-R", acr4: "Acronyms S", acr5: "Acronyms T-Z", acr6: "Bonus acronyms", acrall: "All acronyms", ipv6: "IPv6", conn: "Connectors", ieee: "IEEE standards", cloud: "Cloud models", cmds: "Commands", ipv4: "IPv4 special addresses" };
 const topicName = c => TOPIC[c.id] || (c.sprint && SPRINT[c.sprint] ? SPRINT[c.sprint].title.replace(/ \(.*\)$/, "") : c.place);
 function lightning() {
   const allQ = () => {
