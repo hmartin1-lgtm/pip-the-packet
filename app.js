@@ -28,7 +28,7 @@ function cellCorrect(input, cell) {
 }
 
 // ---------- player state ----------
-const state = { xp: 0, streak: 0, best: 0, sound: true, stars: {}, sprintBest: {}, plays: {}, mastery: {} };
+const state = { xp: 0, streak: 0, best: 0, sound: true, stars: {}, sprintBest: {}, plays: {}, mastery: {}, daily: {} };
 // fact id: short stable hash of the question text
 function fid(f) { if (f._id) return f._id; let h = 5381; for (const ch of f.ask + "|" + f.a) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return (f._id = h.toString(36)); }
 // ---------- saving (server, keyed by browser) ----------
@@ -38,7 +38,7 @@ const API = (() => {
   if (raw.startsWith("__PORT_")) return local ? "http://localhost:8000" : null;
   return raw;
 })();
-const SAVE_KEYS = ["xp", "best", "stars", "sprintBest", "sound", "plays", "mastery"];
+const SAVE_KEYS = ["xp", "best", "stars", "sprintBest", "sound", "plays", "mastery", "daily"];
 function snapshot() { const o = {}; SAVE_KEYS.forEach(k => o[k] = state[k]); o.v = 1; return o; }
 function mergeIn(d) {
   if (!d || typeof d !== "object") return;
@@ -47,7 +47,7 @@ function mergeIn(d) {
   if (d.mastery && typeof d.mastery === "object") for (const [id, v] of Object.entries(d.mastery)) {
     if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && (!state.mastery[id] || v[0] > state.mastery[id][0])) state.mastery[id] = [v[0], v[1]];
   }
-  ["stars", "sprintBest", "plays"].forEach(k => {
+  ["stars", "sprintBest", "plays", "daily"].forEach(k => {
     if (d[k] && typeof d[k] === "object") for (const [id, v] of Object.entries(d[k])) if (Number.isFinite(v)) state[k][id] = Math.max(state[k][id] || 0, v);
   });
   if (typeof d.sound === "boolean") { state.sound = d.sound; $("#soundBtn").setAttribute("aria-pressed", state.sound); }
@@ -146,7 +146,7 @@ function go(view, arg) {
   if (cleanup) { cleanup(); cleanup = null; }
   clearInterval(window.__qTimer);
   keyHandler = null;
-  ({ home, map, chapter, sprint, lightning }[view] || home)(arg);
+  ({ home, map, chapter, sprint, lightning, daily, dcase }[view] || home)(arg);
   window.scrollTo(0, 0);
   app.focus({ preventScroll: true });
 }
@@ -168,6 +168,12 @@ function home() {
     </div>
     ${PIP.replace("CLS", "hero-pip")}
   </section>
+  <button class="mode dc-mode" data-go="dcase" data-arg="${nextDay()}">
+    <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/><path d="M8 13h8M8 16h5"/></svg></span>
+    <span><h2>Daily Cases</h2>
+    <p>One detective case per study day. Close it and pass its 3-round quiz to unlock the next day. Up next: <b>Day ${nextDay()}, ${esc(CASES[nextDay()] ? CASES[nextDay()].title : DAY_LIST[nextDay() - 1][0])}</b>.</p></span>
+    <span class="tag">${Object.keys(state.daily).length}/${DAY_LIST.length} days closed</span>
+  </button>
   <div class="modes">
     <button class="mode" data-go="map">
       <span class="mode-ico"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg></span>
@@ -216,6 +222,7 @@ function map() {
   const side = CHAPTERS.filter(c => c.region === "side");
   const abbr = CHAPTERS.filter(c => c.region === "abbr");
   app.innerHTML = `
+  <button class="btn ghost sm" data-go="daily" style="margin-top:18px">Daily Cases: ${Object.keys(state.daily).length}/${DAY_LIST.length} closed</button>
   <div class="section-h"><h2>The Brain Dump Trail</h2><span class="muted">Page 1 of your sheet, in memorizing order</span></div>
   <div class="trail">
     ${main.map((c, i) => `
@@ -293,7 +300,7 @@ function chapter(id) {
   app.innerHTML = `
   <article class="story">
     <button class="btn ghost sm back" data-go="map">Back to map</button>
-    <span class="kicker">${esc(c.region === "main" ? "Brain Dump Trail" : c.region === "abbr" ? "Acronym Archive" : "Side Quest")} · ${esc(c.place)}</span>
+    <span class="kicker">${esc(c.region === "main" ? "Brain Dump Trail" : c.region === "abbr" ? "Acronym Archive" : c.region === "daily" ? "Daily Case" : "Side Quest")} · ${esc(c.place)}</span>
     <h1>${esc(c.title)}</h1>
     <div>${c.story.map(p => `<div class="scene">${PIP.replace("CLS", "avatar")}<p>${esc(p)}</p></div>`).join("")}</div>
     <div class="hook"><span class="kicker">Memory hook</span><p>${esc(c.hook)}</p></div>
@@ -369,7 +376,8 @@ function buildRound(c, T, used = new Set(), usedOrders = new Set()) {
 
 // ---------- quiz player (story): 3 rounds, missed questions repeat until right ----------
 const QUIZ_ROUNDS = 3;
-function playRound(c) {
+function playRound(c, opt = {}) {
+  const day = opt.day || 0, exitTo = day ? "daily" : "map";
   const t = tierFor(c), T = TIERS[t];
   const used = new Set(); const usedOrders = new Set();
   const xp0 = state.xp;
@@ -406,7 +414,7 @@ function playRound(c) {
           }
         },
         onNext() { idx++; next(); },
-        exit: "map"
+        exit: exitTo
       });
     }
     function endRound() {
@@ -419,7 +427,7 @@ function playRound(c) {
         <h1>${right === total ? "Clean round." : "Every miss fixed."}</h1>
         <p class="score">${right} / ${total} on the first try${retried ? ` · ${retried} retr${retried === 1 ? "y" : "ies"} until right` : ""}</p>
         <p class="muted">Round ${round + 1} uses different questions from the same chapter.</p>
-        <div class="row"><button class="btn primary" id="nextRound">Start round ${round + 1}</button><button class="btn" data-go="map">Stop for now</button></div>
+        <div class="row"><button class="btn primary" id="nextRound">Start round ${round + 1}</button><button class="btn" data-go="${exitTo}">Stop for now</button></div>
       </section>`;
       $("#nextRound").addEventListener("click", startRound);
       $("#nextRound").focus();
@@ -433,7 +441,11 @@ function playRound(c) {
     const s = pct >= 0.95 ? 3 : pct >= 0.7 ? 2 : pct > 0 ? 1 : 0;
     state.stars[c.id] = Math.max(state.stars[c.id] || 0, s);
     state.plays[c.id] = (state.plays[c.id] || 0) + 1;
+    const newDay = day && !state.daily[day];
+    if (day) state.daily[day] = 1;
+    if (newDay) addXP(50);
     if (s === 3) addXP(25 * T.mult); else scheduleSave();
+    const dayBanner = day ? `<div class="dc-unlock"><span class="kicker">Day ${day} · Case closed</span><p>${newDay && day < DAY_LIST.length && day >= 3 ? `<b>Day ${day + 1} is unlocked:</b> ${esc(DAY_LIST[day][0])}. +50 XP` : day < DAY_LIST.length ? `<b>Up next, Day ${day + 1}:</b> ${esc(DAY_LIST[day][0])}.${newDay ? " +50 XP" : ""}` : "That was the last day. You're ready for the exam."}</p>${day < DAY_LIST.length ? `<button class="btn amber" data-go="dcase" data-arg="${day + 1}">Go to Day ${day + 1}</button>` : ""}</div>` : "";
     const m = chapterMastery(c);
     const nextT = TIERS[tierFor(c)];
     const dumpArg = c.sprint || "";
@@ -442,6 +454,7 @@ function playRound(c) {
       <span class="kicker">${esc(c.title)} · ${T.name}</span>
       <div class="big-stars">${stars(s)}</div>
       <h1>Quiz complete.</h1>
+      ${dayBanner}
       <p class="score">All ${QUIZ_ROUNDS} rounds done and every question answered correctly · ${firstRight} / ${firstTotal} on the first try · +${state.xp - xp0} XP</p>
       <p class="muted">${esc(c.outro)}</p>
       <p class="muted">Mastered ${m.mastered} of ${m.total} items${m.unseen ? `, ${m.unseen} still unseen` : ""}. Next replay: <b class="tier t${tierFor(c)}">${nextT.name}</b></p>
@@ -450,12 +463,12 @@ function playRound(c) {
       <div class="row">
         <button class="btn primary" id="again">Repeat the quiz</button>
         <button class="btn amber" data-go="sprint" ${dumpArg ? `data-arg="${dumpArg}"` : ""}>${dumpArg ? `Brain Dump mode: ${esc(SPRINT[dumpArg].title)}` : "Brain Dump mode"}</button>
-        <button class="btn ghost" data-go="map">Back to map</button>
+        <button class="btn ghost" data-go="${exitTo}">${day ? "Back to Daily Cases" : "Back to map"}</button>
       </div>
     </section>`;
-    $("#again").addEventListener("click", () => playRound(c));
+    $("#again").addEventListener("click", () => playRound(c, opt));
     $("#again").focus();
-    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c); };
+    keyHandler = e => { if (e.key === "Enter" && document.activeElement === app) playRound(c, opt); };
   }
   startRound();
 }
@@ -573,7 +586,7 @@ function renderQuestion(q, o) {
 
 // ---------- lightning round ----------
 let ltPick = []; // chapter ids; empty = everything
-const TOPIC = { acr1: "Acronyms A-D", acr2: "Acronyms E-L", acr3: "Acronyms M-R", acr4: "Acronyms S", acr5: "Acronyms T-Z", acr6: "Bonus acronyms", acrall: "All acronyms", ipv6: "IPv6", conn: "Connectors", ieee: "IEEE standards", cloud: "Cloud models", cmds: "Commands", ipv4: "IPv4 special addresses" };
+const TOPIC = { bin: "Binary", acr1: "Acronyms A-D", acr2: "Acronyms E-L", acr3: "Acronyms M-R", acr4: "Acronyms S", acr5: "Acronyms T-Z", acr6: "Bonus acronyms", acrall: "All acronyms", ipv6: "IPv6", conn: "Connectors", ieee: "IEEE standards", cloud: "Cloud models", cmds: "Commands", ipv4: "IPv4 special addresses" };
 const topicName = c => TOPIC[c.id] || (c.sprint && SPRINT[c.sprint] ? SPRINT[c.sprint].title.replace(/ \(.*\)$/, "") : c.place);
 function lightning() {
   const allQ = () => {
